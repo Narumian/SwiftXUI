@@ -20,10 +20,14 @@ fn vs_main(
     @location(0) c0: vec4<f32>, @location(1) c1: vec4<f32>,
     @location(2) c2: vec4<f32>, @location(3) c3: vec4<f32>,
     @location(4) viewport: vec4<f32>, @location(5) viewBounds: vec4<f32>,
-    @location(6) shapeRange: vec2<u32>
+    @location(6) shapeRange: vec2<u32>,
+    @location(7) look: vec4<f32>
 ) -> LaserOut {
-    let aIndex = shapeRange.x + index / 2u;
-    let bIndex = aIndex + 1u;
+    // A shape of one vertex is a beam: a small cross of four vertices (two lines) centered on it, so it
+    // shows as a dot where a line list would draw nothing.
+    let single = shapeRange.y == 1u;
+    let aIndex = shapeRange.x + select(index / 2u, 0u, single);
+    let bIndex = select(aIndex + 1u, aIndex, single);
     let a = points[aIndex];
     let b = points[bIndex];
     var out: LaserOut;
@@ -38,13 +42,22 @@ fn vs_main(
     }
     var position = a.position;
     var color = a.color;
-    if ((index % 2u) == 1u) { position = b.position; color = b.color; }
+    if (!single && (index % 2u) == 1u) { position = b.position; color = b.color; }
     let clip = mat4x4<f32>(c0, c1, c2, c3) * position;
     out.position = vec4<f32>(
         clip.x * viewport.z + clip.w * (2.0 * viewport.x + viewport.z - 1.0),
         clip.y * viewport.w + clip.w * (1.0 - 2.0 * viewport.y - viewport.w),
         (clip.z + clip.w) * 0.5, clip.w);
-    out.color = vec4<f32>(clamp(color.rgb * color.a, vec3<f32>(0.0), vec3<f32>(1.0)), color.a);
+    // look.x is the display gamma: a dim drive level is drawn brighter, the way a laser's dim light looks
+    let drive = clamp(color.rgb * color.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    out.color = vec4<f32>(pow(drive, vec3<f32>(1.0 / max(look.x, 0.05))), color.a);
+    if (single) {
+        // three pixels to each side, in clip units (the target is viewBounds.z / viewport.z pixels wide)
+        let step = vec2<f32>(2.0 * viewport.z / viewBounds.z, 2.0 * viewport.w / viewBounds.w) * 3.0 * out.position.w;
+        let sign = select(-1.0, 1.0, (index % 2u) == 1u);
+        if (index < 2u) { out.position.x = out.position.x + sign * step.x; }
+        else { out.position.y = out.position.y + sign * step.y; }
+    }
     out.viewBounds = viewBounds;
     return out;
 }
@@ -92,6 +105,12 @@ public final class WGPURenderer: XTextureRenderer {
         var ranges: WGPUBuffer
         var rangeCapacity: Int
         var bindGroup: WGPUBindGroup
+        /// What each buffer holds now. A frame whose preview is the same as the last one (a paused cell, the part of
+        /// the window that did not change) writes nothing: every `wgpuQueueWriteBuffer` allocates a staging buffer.
+        var heldVertices: [Float] = []
+        var heldModes: [UInt32] = []
+        var heldInstances: [Float] = []
+        var heldRanges: [UInt32] = []
     }
     private var laserPreviewRecords: [LaserPreviewGPURecord] = []
 
@@ -102,6 +121,10 @@ public final class WGPURenderer: XTextureRenderer {
     var configuredSize: PassSize { PassSize(width: configuredWidth, height: configuredHeight) }
     private var vertexBuffer: WGPUBuffer?
     private var vertexBufferCapacity = 0
+    /// What the root frame's geometry buffers hold, so a frame that compiles to the same vertices uploads nothing.
+    private var heldShapeVertices: [Float] = []
+    private var heldSpriteVertices: [Float] = []
+    private var heldFontVertices: [Float] = []
 
     // Sprite path. Created lazily on the first `registerTexture` so a shape-only
     // frame renders byte-for-byte as it did before this pipeline existed.
@@ -586,9 +609,9 @@ public final class WGPURenderer: XTextureRenderer {
         releaseTransientGeometryBuffers()
         x3dDepthInfo = nil
         advanceX3DClock(time)
-        _ = upload(frame.shapeVertices, into: &vertexBuffer, capacity: &vertexBufferCapacity)
-        _ = upload(frame.spriteVertices, into: &spriteVertexBuffer, capacity: &spriteVertexBufferCapacity)
-        _ = upload(frame.fontVertices, into: &fontVertexBuffer, capacity: &fontVertexBufferCapacity)
+        _ = upload(frame.shapeVertices, into: &vertexBuffer, capacity: &vertexBufferCapacity, held: &heldShapeVertices)
+        _ = upload(frame.spriteVertices, into: &spriteVertexBuffer, capacity: &spriteVertexBufferCapacity, held: &heldSpriteVertices)
+        _ = upload(frame.fontVertices, into: &fontVertexBuffer, capacity: &fontVertexBufferCapacity, held: &heldFontVertices)
 
         let effectiveIntensity = postIntensity * frame.postIntensity
         let usePost = (effectiveIntensity > 0 || !frame.shaderRegions.isEmpty || !frame.shaderLayers.isEmpty || !frame.x3d.isEmpty)
@@ -810,10 +833,10 @@ public final class WGPURenderer: XTextureRenderer {
                     let count = shapes[batchStart].range.count
                     var batchEnd = batchStart + 1
                     while batchEnd < shapes.count && shapes[batchEnd].range.count == count { batchEnd += 1 }
-                    if count >= 2 {
-                        wgpuRenderPassEncoderDraw(activePass, UInt32((count - 1) * 2),
-                            UInt32(batchEnd - batchStart), 0, UInt32(batchStart))
-                    }
+                    // a one-vertex shape draws as a four-vertex cross, longer ones as a line per pair
+                    let vertexCount = count >= 2 ? (count - 1) * 2 : 4
+                    wgpuRenderPassEncoderDraw(activePass, UInt32(vertexCount),
+                        UInt32(batchEnd - batchStart), 0, UInt32(batchStart))
                     batchStart = batchEnd
                 }
             case .font(let textureID, let range, let scissor):
@@ -1078,7 +1101,7 @@ public final class WGPURenderer: XTextureRenderer {
               !preview.shapes.isEmpty, let groupLayout = ensureLaserPreviewBindGroupLayout() else { return nil }
         var instances: [Float] = []
         var ranges: [UInt32] = []
-        instances.reserveCapacity(preview.shapes.count * 24)
+        instances.reserveCapacity(preview.shapes.count * 28)
         ranges.reserveCapacity(preview.shapes.count * 2)
         for shape in preview.shapes {
             let rect = shape.rect
@@ -1089,6 +1112,7 @@ public final class WGPURenderer: XTextureRenderer {
             instances.append(Float(rect.height) / Float(max(1, targetSize.height)))
             instances.append(Float(rect.x)); instances.append(Float(rect.y))
             instances.append(Float(rect.width)); instances.append(Float(rect.height))
+            instances.append(contentsOf: [shape.gamma, 0, 0, 0])
             ranges.append(UInt32(clamping: shape.range.lowerBound))
             ranges.append(UInt32(clamping: shape.range.count))
         }
@@ -1200,17 +1224,17 @@ public final class WGPURenderer: XTextureRenderer {
         } else {
             replacementGroup = nil
         }
-        if let newVertices { wgpuBufferRelease(record.vertices); record.vertices = newVertices }
-        if let newModes { wgpuBufferRelease(record.modes); record.modes = newModes }
-        if let newInstances { wgpuBufferRelease(record.instance); record.instance = newInstances }
-        if let newRanges { wgpuBufferRelease(record.ranges); record.ranges = newRanges }
+        if let newVertices { wgpuBufferRelease(record.vertices); record.vertices = newVertices; record.heldVertices = [] }
+        if let newModes { wgpuBufferRelease(record.modes); record.modes = newModes; record.heldModes = [] }
+        if let newInstances { wgpuBufferRelease(record.instance); record.instance = newInstances; record.heldInstances = [] }
+        if let newRanges { wgpuBufferRelease(record.ranges); record.ranges = newRanges; record.heldRanges = [] }
         if let replacementGroup {
             wgpuBindGroupRelease(record.bindGroup); record.bindGroup = replacementGroup
         }
-        write(preview.vertices, to: record.vertices)
-        write(modeWords, to: record.modes)
-        write(instances, to: record.instance)
-        write(ranges, to: record.ranges)
+        if !Self.sameBytes(record.heldVertices, preview.vertices) { write(preview.vertices, to: record.vertices); record.heldVertices = preview.vertices }
+        if !Self.sameBytes(record.heldModes, modeWords) { write(modeWords, to: record.modes); record.heldModes = modeWords }
+        if !Self.sameBytes(record.heldInstances, instances) { write(instances, to: record.instance); record.heldInstances = instances }
+        if !Self.sameBytes(record.heldRanges, ranges) { write(ranges, to: record.ranges); record.heldRanges = ranges }
         laserPreviewRecords[index] = record
         return record
     }
@@ -1300,10 +1324,18 @@ public final class WGPURenderer: XTextureRenderer {
         wgpuRenderPassEncoderSetScissorRect(pass, x, y, width, height)
     }
 
-    private func upload(_ floats: [Float], into buffer: inout WGPUBuffer?, capacity: inout Int) -> Int {
+    /// Whether two arrays hold the same bytes: a plain memory compare, where `==` walks the elements one by one.
+    private static func sameBytes<T>(_ a: [T], _ b: [T]) -> Bool {
+        guard a.count == b.count else { return false }
+        if a.isEmpty { return true }
+        return a.withUnsafeBytes { x in b.withUnsafeBytes { y in memcmp(x.baseAddress!, y.baseAddress!, x.count) == 0 } }
+    }
+
+    private func upload(_ floats: [Float], into buffer: inout WGPUBuffer?, capacity: inout Int, held: inout [Float]) -> Int {
         let byteCount = floats.count * MemoryLayout<Float>.stride
         guard byteCount > 0 else { return 0 }
         if byteCount > capacity {
+            held = []
             if let buffer { wgpuBufferRelease(buffer) }
             capacity = max(byteCount, max(65_536, capacity * 2))
             var descriptor = WGPUBufferDescriptor()
@@ -1311,8 +1343,9 @@ public final class WGPURenderer: XTextureRenderer {
             descriptor.size = UInt64(capacity)
             buffer = wgpuDeviceCreateBuffer(device, &descriptor)
         }
-        if let buffer {
+        if let buffer, !Self.sameBytes(held, floats) {
             floats.withUnsafeBytes { wgpuQueueWriteBuffer(queue, buffer, 0, $0.baseAddress, $0.count) }
+            held = floats
         }
         return byteCount
     }
@@ -1561,7 +1594,7 @@ public final class WGPURenderer: XTextureRenderer {
                                                  format: WGPUTextureFormat) -> WGPURenderPipeline? {
         withWGPUString("vs_main") { vertexEntry in
             withWGPUString("fs_main") { fragmentEntry in
-                var instanceAttributes = (0..<6).map { _ in WGPUVertexAttribute() }
+                var instanceAttributes = (0..<7).map { _ in WGPUVertexAttribute() }
                 for i in 0..<4 {
                     instanceAttributes[i].format = WGPUVertexFormat_Float32x4
                     instanceAttributes[i].offset = UInt64(i * 16)
@@ -1573,6 +1606,9 @@ public final class WGPURenderer: XTextureRenderer {
                 instanceAttributes[5].format = WGPUVertexFormat_Float32x4
                 instanceAttributes[5].offset = 80
                 instanceAttributes[5].shaderLocation = 5
+                instanceAttributes[6].format = WGPUVertexFormat_Float32x4
+                instanceAttributes[6].offset = 96
+                instanceAttributes[6].shaderLocation = 7
                 var rangeAttribute = WGPUVertexAttribute()
                 rangeAttribute.format = WGPUVertexFormat_Uint32x2
                 rangeAttribute.offset = 0
@@ -1581,7 +1617,7 @@ public final class WGPURenderer: XTextureRenderer {
                     withUnsafePointer(to: &rangeAttribute) { rangeAttr in
                         var layouts = [WGPUVertexBufferLayout(), WGPUVertexBufferLayout()]
                         layouts[0].stepMode = WGPUVertexStepMode_Instance
-                        layouts[0].arrayStride = 96
+                        layouts[0].arrayStride = 112
                         layouts[0].attributeCount = instanceAttrs.count
                         layouts[0].attributes = instanceAttrs.baseAddress
                         layouts[1].stepMode = WGPUVertexStepMode_Instance

@@ -152,11 +152,13 @@ public struct CompiledLaserPreviewShape: Sendable, Equatable {
     public var range: Range<Int>
     public var matrix: [Float]
     public var rect: PixelRect
+    public var gamma: Float
 
-    public init(range: Range<Int>, matrix: [Float], rect: PixelRect) {
+    public init(range: Range<Int>, matrix: [Float], rect: PixelRect, gamma: Float = 1) {
         self.range = range
         self.matrix = matrix
         self.rect = rect
+        self.gamma = gamma
     }
 }
 
@@ -545,10 +547,10 @@ public enum SceneCompiler {
                 }
                 let vertexOffset = batch.payloads[payloadIndex].vertexOffset
                 let sourceVertexCount = laser.vertices.count / 8
-                for range in laser.shapes where range.lowerBound >= 0 && range.upperBound <= sourceVertexCount && range.count >= 2 {
+                for range in laser.shapes where range.lowerBound >= 0 && range.upperBound <= sourceVertexCount && range.count >= 1 {
                     batch.shapes.append(CompiledLaserPreviewShape(
                         range: (range.lowerBound + vertexOffset)..<(range.upperBound + vertexOffset),
-                        matrix: laser.matrix, rect: box.pixels(laser.rect)
+                        matrix: laser.matrix, rect: box.pixels(laser.rect), gamma: laser.gamma
                     ))
                 }
                 frame.laserPreviews[batchIndex] = batch

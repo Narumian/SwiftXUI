@@ -142,11 +142,11 @@ public struct SceneBuilder {
     }
 
     public mutating func laserPreview(vertices: [Float], modes: [UInt16], shapes: [Range<Int>], matrix: [Float],
-                                     in rect: RenderRect, layer: RenderLayer? = nil) {
-        guard vertices.count >= 16, vertices.count.isMultiple(of: 8), modes.count == vertices.count / 8,
+                                     gamma: Float = 1, in rect: RenderRect, layer: RenderLayer? = nil) {
+        guard vertices.count >= 8, vertices.count.isMultiple(of: 8), modes.count == vertices.count / 8,
               matrix.count == 16, !shapes.isEmpty else { return }
         scene.append(.laserPreview(LaserPreviewCommand(vertices: vertices, modes: modes, shapes: shapes,
-            matrix: matrix, rect: rect, layer: layer ?? self.layer, clip: clip)))
+            matrix: matrix, gamma: gamma, rect: rect, layer: layer ?? self.layer, clip: clip)))
     }
 
     /// Records a static shader material without coupling scene authoring to a

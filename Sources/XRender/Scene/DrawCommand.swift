@@ -106,16 +106,19 @@ public struct LaserPreviewCommand: Sendable, Equatable {
     public var modes: [UInt16]
     public var shapes: [Range<Int>]
     public var matrix: [Float]
+    /// The preview's display gamma: colors are drawn raised to `1 / gamma`. 1 leaves them as they are.
+    public var gamma: Float
     public var rect: RenderRect
     public var layer: RenderLayer
     public var clip: RenderRect?
 
-    public init(vertices: [Float], modes: [UInt16], shapes: [Range<Int>], matrix: [Float], rect: RenderRect,
-                layer: RenderLayer = .ui, clip: RenderRect? = nil) {
+    public init(vertices: [Float], modes: [UInt16], shapes: [Range<Int>], matrix: [Float], gamma: Float = 1,
+                rect: RenderRect, layer: RenderLayer = .ui, clip: RenderRect? = nil) {
         self.vertices = vertices
         self.modes = modes
         self.shapes = shapes
         self.matrix = matrix
+        self.gamma = gamma
         self.rect = rect
         self.layer = layer
         self.clip = clip
