@@ -138,3 +138,13 @@ let package = Package(
         ),
     ]
 )
+
+// Debug builds of this package's own Swift code are optimised (-O). At -Onone the generics are not specialised and the
+// standard library is not inlined, which made a Debug run of the app about ten times slower than a Release one. Set this
+// to false to step through this package's code in the debugger.
+let optimizeInDebug = true
+if optimizeInDebug {
+    for target in package.targets where target.type == .regular {
+        target.swiftSettings = (target.swiftSettings ?? []) + [.unsafeFlags(["-O"], .when(configuration: .debug))]
+    }
+}
