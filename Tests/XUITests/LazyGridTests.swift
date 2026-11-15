@@ -125,3 +125,17 @@ func gridReturnsToTheStartWhenItsResetKeyChanges() async {
     let (surface, _) = await renderGrid(resetKey: "b", store: store)
     #expect(surface.fills.first?.rect == Rect(x: 0, y: 0, width: 50, height: 50))
 }
+
+@Test @XUIActor
+func gridScrollsWithTheWheelAndStaysInsideItsContent() async {
+    let store = StateStore()
+    let (_, initial) = await renderGrid(store: store)
+    #expect(initial.scroll(at: Point(x: 50, y: 100), by: Point(x: 0, y: -80)))
+    let (surface, scrolled) = await renderGrid(store: store)
+    #expect(surface.fills.first?.rect == Rect(x: 0, y: -30, width: 50, height: 50))
+
+    // Scrolling back past the start stops at the start.
+    #expect(scrolled.scroll(at: Point(x: 50, y: 100), by: Point(x: 0, y: 500)))
+    let (atStart, _) = await renderGrid(store: store)
+    #expect(atStart.fills.first?.rect == Rect(x: 0, y: 0, width: 50, height: 50))
+}

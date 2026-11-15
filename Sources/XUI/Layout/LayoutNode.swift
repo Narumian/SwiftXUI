@@ -79,6 +79,8 @@ final class LayoutNode {
     var tapGestureLabel: String?
     /// Drag gesture registered by `.gesture(DragGesture(...))`.
     var dragGesture: DragGesture?
+    /// Wheel and trackpad scrolling of this node (a scroll view's or a lazy grid's), along `axis`.
+    var scrollRegion: (axis: Axis, action: @Sendable (Double) -> Void)?
     /// Long-press gesture registered by `.gesture(LongPressGesture(...))`.
     var longPressGesture: LongPressGesture?
     /// Press gesture registered by `.gesture(PressGesture())`.
@@ -95,6 +97,10 @@ final class LayoutNode {
     /// This subtree paints but contributes no regions, controls or taps (the
     /// screen behind a presented sheet).
     var blocksInput = false
+    /// Set by `.midiLearnTarget`: in learn mode an overlay takes this node's place for the pointer.
+    var midiLearn: MIDILearnTarget?
+    /// Set by `.midiLearnPassthrough`: this subtree keeps its input while learn mode is on.
+    var midiLearnPassthrough = false
     /// Every control in this subtree reports this focus scope.
     var focusScopeOverride: FocusScopeID?
     /// `Spacer` marker. A stack treats such a child as flexible on its own main

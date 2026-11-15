@@ -45,7 +45,8 @@ public struct FileTreeView: XView {
                     ZStack {
                         Color(Palette.background)
                         LazyGrid(axis: .vertical, tracks: 1, count: snapshot.rows.count, length: .fixed(rowHeight),
-                                 spacing: 0, resetKey: "", reveal: snapshot.reveal) { index, size in
+                                 spacing: 0, resetKey: "", reveal: snapshot.reveal,
+                                 initialPosition: snapshot.scrollPosition, onPositionChange: model.setScrollPosition) { index, size in
                             FileTreeRow(model: model, row: snapshot.rows.indices.contains(index) ? snapshot.rows[index] : nil,
                                         index: index, size: size, indent: indent, selected: snapshot.selected,
                                         dropTarget: snapshot.dropTarget, keyFocused: isFocused)

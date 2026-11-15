@@ -32,6 +32,8 @@ public final class FileTreeModel: @unchecked Sendable {
         public var query = ""
         /// The row the keyboard moved the selection to, for the view to scroll into sight.
         public var reveal: GridReveal?
+        /// The tree's last scroll position, kept with the model so a rebuilt view can restore it.
+        public var scrollPosition = GridScrollPosition()
         /// Bumps whenever `rows` change.
         public var generation = 0
     }
@@ -127,6 +129,11 @@ public final class FileTreeModel: @unchecked Sendable {
     public var doubleActivationInterval: TimeInterval = 0.4
 
     public func snapshot() -> Snapshot { lock.withLock { state } }
+
+    /// Records a position from the lazy outline without rebuilding its rows.
+    public func setScrollPosition(_ position: GridScrollPosition) {
+        lock.withLock { state.scrollPosition = position }
+    }
 
     /// The entry under the tree's current selection, whether it was chosen by pointer or keyboard.
     /// Returns nil when the selected row is no longer present in the current snapshot.

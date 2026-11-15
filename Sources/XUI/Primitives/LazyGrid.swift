@@ -91,6 +91,18 @@ public struct GridReveal: Hashable, Sendable {
     public init(item: Int, token: Int) { self.item = item; self.token = token }
 }
 
+/// A position in a lazy grid, measured from the first item and the distance into its row.
+/// A model can keep this value when a view's transient state is rebuilt.
+public struct GridScrollPosition: Equatable, Sendable {
+    public var item: Int
+    public var intra: Double
+
+    public init(item: Int = 0, intra: Double = 0) {
+        self.item = max(0, item)
+        self.intra = intra.isFinite ? intra : 0
+    }
+}
+
 /// A virtualized, scrolling grid: only the rows inside the viewport are built,
 /// so a folder of 100 000 files costs what a screenful costs. Scrolls along
 /// `axis` (use `.horizontal` for a filmstrip) and keeps its place by item
@@ -106,6 +118,8 @@ public struct LazyGrid<Content: XView>: XView {
     let spacing: Double
     let resetKey: String
     let reveal: GridReveal?
+    let initialPosition: GridScrollPosition?
+    let onPositionChange: (@Sendable (GridScrollPosition) -> Void)?
     let content: @Sendable (Int, Size) -> Content
 
     public init(
@@ -116,6 +130,8 @@ public struct LazyGrid<Content: XView>: XView {
         spacing: Double = 4,
         resetKey: String = "",
         reveal: GridReveal? = nil,
+        initialPosition: GridScrollPosition? = nil,
+        onPositionChange: (@Sendable (GridScrollPosition) -> Void)? = nil,
         @XViewBuilder content: @escaping @Sendable (_ index: Int, _ size: Size) -> Content
     ) {
         self.axis = axis
@@ -125,12 +141,15 @@ public struct LazyGrid<Content: XView>: XView {
         self.spacing = spacing
         self.resetKey = resetKey
         self.reveal = reveal
+        self.initialPosition = initialPosition
+        self.onPositionChange = onPositionChange
         self.content = content
     }
 
     public var body: some XView {
         _LazyGridState(axis: axis, tracks: tracks, count: count, length: length,
-                       spacing: spacing, resetKey: resetKey, reveal: reveal, content: content)
+                       spacing: spacing, resetKey: resetKey, reveal: reveal,
+                       initialPosition: initialPosition, onPositionChange: onPositionChange, content: content)
     }
 }
 
@@ -143,37 +162,55 @@ private struct _LazyGridState<Content: XView>: XView {
     let spacing: Double
     let resetKey: String
     let reveal: GridReveal?
+    let initialPosition: GridScrollPosition?
+    let onPositionChange: (@Sendable (GridScrollPosition) -> Void)?
     let content: @Sendable (Int, Size) -> Content
     @XState private var anchorItem: Int = 0
     @XState private var intra: Double = 0
     @XState private var lastKey: String = ""
     @XState private var lastTranslation: Double = 0
     @XState private var handledReveal: Int = 0
+    @XState private var initializedPosition: Bool = false
 
     init(axis: Axis, tracks: Int, count: Int, length: GridItemLength, spacing: Double,
-         resetKey: String, reveal: GridReveal?, content: @escaping @Sendable (Int, Size) -> Content) {
+         resetKey: String, reveal: GridReveal?, initialPosition: GridScrollPosition?,
+         onPositionChange: (@Sendable (GridScrollPosition) -> Void)?,
+         content: @escaping @Sendable (Int, Size) -> Content) {
         self.axis = axis; self.tracks = tracks; self.count = count; self.length = length
-        self.spacing = spacing; self.resetKey = resetKey; self.reveal = reveal; self.content = content
+        self.spacing = spacing; self.resetKey = resetKey; self.reveal = reveal
+        self.initialPosition = initialPosition; self.onPositionChange = onPositionChange; self.content = content
     }
 
     var body: some XView {
         let anchorBox = _anchorItem, intraBox = _intra, keyBox = _lastKey, translationBox = _lastTranslation, revealBox = _handledReveal
+        let initializedBox = _initializedPosition
         let keyChanged = keyBox?.value != resetKey
+        let initialPosition = initialPosition
+        let onPositionChange = onPositionChange
+        let useInitialPosition = !(initializedPosition)
         let axis = axis
         _LazyGridPrimitive(
             axis: axis, tracks: tracks, count: count, length: length, spacing: spacing, content: content,
             reveal: reveal, handledReveal: handledReveal, revealDone: { revealBox?.value = $0 },
-            anchorItem: keyChanged ? 0 : anchorItem, intra: keyChanged ? 0 : intra,
+            anchorItem: keyChanged ? 0 : (useInitialPosition ? initialPosition?.item ?? anchorItem : anchorItem),
+            intra: keyChanged ? 0 : (useInitialPosition ? initialPosition?.intra ?? intra : intra),
             dragChanged: { translation in
                 guard let intraBox, let translationBox else { return }
+                initializedBox?.value = true
                 intraBox.value -= translation - translationBox.value
                 translationBox.value = translation
             },
             dragEnded: { translationBox?.value = 0 },
+            wheel: { delta in
+                initializedBox?.value = true
+                intraBox?.value -= delta
+            },
             normalize: { item, fraction in
                 anchorBox?.value = item
                 intraBox?.value = fraction
                 keyBox?.value = resetKey
+                initializedBox?.value = true
+                onPositionChange?(GridScrollPosition(item: item, intra: fraction))
             }
         )
     }
@@ -195,16 +232,18 @@ private struct _LazyGridPrimitive<Content: XView>: XView, _PrimitiveXView {
     let intra: Double
     let dragChanged: @Sendable (Double) -> Void
     let dragEnded: @Sendable () -> Void
+    let wheel: @Sendable (Double) -> Void
     let normalize: @Sendable (Int, Double) -> Void
 
     @XUIActor
     func _lower(id stateID: StateIdentity, store: StateStore) async -> [LayoutNode] {
         let node = LayoutNode(layout: LazyGridLayout())
         node.clipsToBounds = true
-        let axis = axis, dragChanged = dragChanged, dragEnded = dragEnded
+        let axis = axis, dragChanged = dragChanged, dragEnded = dragEnded, wheel = wheel
         node.dragGesture = DragGesture(minimumDistance: 12)
             .onChanged { value in dragChanged(axis == .vertical ? value.translation.y : value.translation.x) }
             .onEnded { _ in dragEnded() }
+        node.scrollRegion = (axis, wheel)
         let (tracks, count, length, spacing, content) = (tracks, count, length, spacing, content)
         let (anchorItem, intra, normalize) = (anchorItem, intra, normalize)
         let (reveal, handledReveal, revealDone) = (reveal, handledReveal, revealDone)

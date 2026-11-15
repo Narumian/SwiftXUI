@@ -15,7 +15,15 @@ public final class StateStore: @unchecked Sendable {
     /// `.onReceive`-shaped modifiers on top of this same type.
     public final class Box<Value>: @unchecked Sendable {
         public var value: Value {
-            didSet { layoutChanges?.mark() }
+            didSet { if !storesQuietly { layoutChanges?.mark() } }
+        }
+        private var storesQuietly = false
+        /// Stores `newValue` without telling the host the window must be declared again. For a value that is kept
+        /// current on every change but only needs to be drawn a few times a second; the caller asks for the drawing.
+        public func storeWithoutRelayout(_ newValue: Value) {
+            storesQuietly = true
+            value = newValue
+            storesQuietly = false
         }
         private let layoutChanges: LayoutChanges?
         /// Fires once, with the box's last `value`, the first time this

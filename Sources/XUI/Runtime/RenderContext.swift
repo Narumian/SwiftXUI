@@ -111,6 +111,7 @@ public final class RenderContext {
     public private(set) var controls: [ResolvedControl] = []
     public private(set) var tapGestures: [ResolvedTapGesture] = []
     public private(set) var dragGestures: [ResolvedDragGesture] = []
+    public private(set) var scrollRegions: [ResolvedScrollRegion] = []
     public private(set) var longPressGestures: [ResolvedLongPressGesture] = []
     public private(set) var pressGestures: [ResolvedPressGesture] = []
     public private(set) var dragSources: [ResolvedDragSource] = []
@@ -122,11 +123,23 @@ public final class RenderContext {
     var focusScopeStack: [FocusScopeID] = []
     private var drawingOriginStack: [Point] = []
 
-    private var acceptsInput: Bool { inputSuspendedDepth == 0 }
+    /// Learn mode as it stood when this render began, and how many `.midiLearnPassthrough` views enclose the
+    /// node being walked. While the mode is on, only those views and the learn overlays take the pointer.
+    let learnStore: MIDILearnStore?
+    let learnActive: Bool
+    var learnPassthroughDepth = 0
+
+    /// Pointer input: taps, drags, presses, menus, regions and controls.
+    private var acceptsInput: Bool { inputSuspendedDepth == 0 && (!learnActive || learnPassthroughDepth > 0) }
+    /// Input that learn mode leaves alone (scrolling, keyboard shortcuts); a sheet still blocks it.
+    private var acceptsNonPointerInput: Bool { inputSuspendedDepth == 0 }
 
     init(canvas: any XCanvas, environment: EnvironmentValues) {
         self.canvas = canvas
         self.environment = environment
+        let store = _EnvironmentObjectContext.currentOrEmpty.object(MIDILearnStore.self)
+        learnStore = store
+        learnActive = store?.isActive ?? false
     }
 
     func addRegion(_ rect: Rect, payload: AnyHashable) {
@@ -163,6 +176,11 @@ public final class RenderContext {
         dragGestures.append(ResolvedDragGesture(rect: rect, gesture: gesture))
     }
 
+    func addScrollRegion(_ rect: Rect, axis: Axis, action: @escaping @Sendable (Double) -> Void) {
+        guard acceptsNonPointerInput else { return }
+        scrollRegions.append(ResolvedScrollRegion(rect: rect, axis: axis, action: action))
+    }
+
     func addLongPressGesture(_ rect: Rect, gesture: LongPressGesture) {
         guard acceptsInput else { return }
         longPressGestures.append(ResolvedLongPressGesture(rect: rect, gesture: gesture))
@@ -189,8 +207,19 @@ public final class RenderContext {
     }
 
     func addShortcut(_ spec: ShortcutSpec) {
-        guard acceptsInput else { return }
+        guard acceptsNonPointerInput else { return }
         shortcuts.append(ResolvedShortcut(shortcut: spec.shortcut, duringTextEditing: spec.duringTextEditing, focusID: spec.focusID, action: spec.action))
+    }
+
+    /// Paints the learn overlay of `target` over `rect` and lets a tap start learning it and a long press clear it.
+    /// Registered after the node's children, so a target inside another one wins.
+    func addMIDILearnTarget(_ rect: Rect, _ target: MIDILearnTarget) {
+        guard learnActive, inputSuspendedDepth == 0, let learnStore else { return }
+        MIDILearnOverlay.draw(target, status: target.status(), in: rect, tint: learnStore.tint, context: self)
+        tapGestures.append(ResolvedTapGesture(rect: rect, id: "midi-learn.\(target.id)", label: target.label,
+                                              action: { learnStore.tap(target) }))
+        longPressGestures.append(ResolvedLongPressGesture(
+            rect: rect, gesture: LongPressGesture(minimumDuration: 0.6).onEnded { learnStore.clear(target) }))
     }
 
     func setAnchor(_ id: AnchorID, _ rect: Rect) {
@@ -226,6 +255,7 @@ public struct RenderResult {
     public var controls: [ResolvedControl]
     public var tapGestures: [ResolvedTapGesture]
     public var dragGestures: [ResolvedDragGesture]
+    public var scrollRegions: [ResolvedScrollRegion]
     public var longPressGestures: [ResolvedLongPressGesture]
     public var pressGestures: [ResolvedPressGesture]
     public var dragSources: [ResolvedDragSource]
@@ -240,6 +270,7 @@ public struct RenderResult {
         controls: [ResolvedControl] = [],
         tapGestures: [ResolvedTapGesture] = [],
         dragGestures: [ResolvedDragGesture] = [],
+        scrollRegions: [ResolvedScrollRegion] = [],
         longPressGestures: [ResolvedLongPressGesture] = [],
         pressGestures: [ResolvedPressGesture] = [],
         dragSources: [ResolvedDragSource] = [],
@@ -253,6 +284,7 @@ public struct RenderResult {
         self.controls = controls
         self.tapGestures = tapGestures
         self.dragGestures = dragGestures
+        self.scrollRegions = scrollRegions
         self.longPressGestures = longPressGestures
         self.pressGestures = pressGestures
         self.dragSources = dragSources

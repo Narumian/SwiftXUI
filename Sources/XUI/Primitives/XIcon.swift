@@ -21,6 +21,8 @@ public struct XIcon: XView {
         case play
         /// A filled square.
         case stop
+        /// A gear for settings and configuration controls.
+        case settings
         /// Three dots in a row, for a menu of more.
         case more
         /// A chevron pointing up, for a section that opens upward or is open.
@@ -56,6 +58,20 @@ public struct XIcon: XView {
                 XIcon.fill(canvas, in: rect, [(0.22, 0.1), (0.9, 0.5), (0.22, 0.9)], color)
             case .stop:
                 XIcon.fill(canvas, in: rect, [(0.15, 0.15), (0.85, 0.15), (0.85, 0.85), (0.15, 0.85)], color)
+            case .settings:
+                let teeth = (0..<8).flatMap { tooth -> [Point] in
+                    let center = Double(tooth) * 45
+                    return [(-13.0, 0.32), (-10.0, 0.43), (10.0, 0.43), (13.0, 0.32)].map { angle, radius in
+                        let radians = (center + angle) * .pi / 180
+                        return XIcon.point(in: rect, 0.5 + radius * cos(radians), 0.5 + radius * sin(radians))
+                    }
+                }
+                canvas.strokePath(Path(points: teeth, closed: true), in: XIcon.bounds(teeth), color: color, lineWidth: lineWidth)
+                let center = (0..<24).map { index -> Point in
+                    let angle = Double(index) * 15 * .pi / 180
+                    return XIcon.point(in: rect, 0.5 + 0.17 * cos(angle), 0.5 + 0.17 * sin(angle))
+                }
+                canvas.strokePath(Path(points: center, closed: true), in: XIcon.bounds(center), color: color, lineWidth: lineWidth)
             case .more:
                 for cx in [0.15, 0.5, 0.85] {
                     let dot = stride(from: 0.0, to: 360.0, by: 45.0).map { a -> (Double, Double) in

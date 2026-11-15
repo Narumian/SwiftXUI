@@ -158,7 +158,17 @@ public final class XUIHost: @unchecked Sendable {
     @discardableResult
     @XUIActor
     public func pointer(_ event: PointerEvent, in frame: XUIFrame) -> Bool {
-        defer { invalidateLayoutAfterInput() }
+        let taken = routePointer(event, in: frame)
+        // A pointer that only moves changes nothing a view can read by itself: whatever a gesture changes in the state a
+        // view declares from is noted by the state store (which keeps the layout key current), and what a view draws
+        // from a live value is read when it paints. Invalidating the placed layout on every sample re-declared and
+        // re-placed the whole window each frame while the mouse merely moved or a slider was turned.
+        if event.phase != .moved { invalidateLayoutAfterInput() }
+        return taken
+    }
+
+    @XUIActor
+    private func routePointer(_ event: PointerEvent, in frame: XUIFrame) -> Bool {
         let position = Point(x: Double(event.position.x), y: Double(event.position.y))
         // A press outside every field and outside the keyboard dismisses the keyboard.
         if event.phase == .began { textFocus.blurIfOutside(position) }
@@ -175,6 +185,17 @@ public final class XUIHost: @unchecked Sendable {
             input,
             in: frame.layout
         )
+    }
+
+    /// A wheel or trackpad scroll at `position`. `delta` is how far the content should move, in points (the sign
+    /// of a drag's translation, with the system's natural-scrolling setting already applied).
+    /// Returns whether a scrolling view took it, so the caller draws again.
+    @discardableResult
+    @XUIActor
+    public func scroll(at position: RenderPoint, by delta: RenderPoint, in frame: XUIFrame) -> Bool {
+        defer { invalidateLayoutAfterInput() }
+        return frame.layout.scroll(at: Point(x: Double(position.x), y: Double(position.y)),
+                                   by: Point(x: Double(delta.x), y: Double(delta.y)))
     }
 
     /// Cancels the pointer sequence in progress (the app lost focus): a held `PressGesture` is told.

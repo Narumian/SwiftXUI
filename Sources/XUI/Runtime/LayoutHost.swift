@@ -78,6 +78,7 @@ public struct LayoutHost {
                 controls: renderContext.controls,
                 tapGestures: renderContext.tapGestures,
                 dragGestures: renderContext.dragGestures,
+                scrollRegions: renderContext.scrollRegions,
                 longPressGestures: renderContext.longPressGestures,
                 pressGestures: renderContext.pressGestures,
                 dragSources: renderContext.dragSources,

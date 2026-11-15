@@ -58,7 +58,8 @@ public struct RetainedLayout<Revision: Equatable & Sendable, Content: XView>: XV
             let root = LayoutNode(layout: RootLayout(), children: children)
             await LayoutEngine.place(root, in: frame, context)
             let placed = [root]
-            cache.value = key.map { Entry(key: $0, children: placed) }
+            // A cache, not state a view reads: storing it must not make the host place the window again.
+            cache.storeWithoutRelayout(key.map { Entry(key: $0, children: placed) })
             return placed
         }
         return [node]

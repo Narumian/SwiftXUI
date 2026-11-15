@@ -49,6 +49,10 @@ private struct _ScrollViewState<Content: XView>: XView {
             dragEnded: {
                 translationBox?.value = 0
             },
+            wheel: { delta in
+                guard let offsetBox else { return }
+                offsetBox.value -= delta
+            },
             normalizeOffset: { value in
                 if let offsetBox, offsetBox.value != value { offsetBox.value = value }
             }
@@ -64,12 +68,14 @@ private struct _ScrollViewPrimitive<Content: XView>: XView, _PrimitiveXView {
     let offset: Double
     let dragChanged: @Sendable (Double) -> Void
     let dragEnded: @Sendable () -> Void
+    let wheel: @Sendable (Double) -> Void
     let normalizeOffset: @Sendable (Double) -> Void
 
     @XUIActor
     func _lower(id stateID: StateIdentity, store: StateStore) async -> [LayoutNode] {
         let dragChanged = dragChanged
         let dragEnded = dragEnded
+        let wheel = wheel
         let normalizeOffset = normalizeOffset
         let node = LayoutNode(
             layout: ScrollViewLayout(offset: offset, normalizeOffset: normalizeOffset),
@@ -80,6 +86,7 @@ private struct _ScrollViewPrimitive<Content: XView>: XView, _PrimitiveXView {
         node.dragGesture = DragGesture(minimumDistance: 28)
             .onChanged { value in dragChanged(value.translation.y) }
             .onEnded { _ in dragEnded() }
+        node.scrollRegion = (.vertical, wheel)
         return [node]
     }
 }

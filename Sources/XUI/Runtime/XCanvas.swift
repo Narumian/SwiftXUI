@@ -36,9 +36,20 @@ public protocol XCanvas: AnyObject {
 /// Optional canvas capability for 3D laser geometry. Vertices remain in the
 /// source `position4 + rgba4` Float32 layout; the renderer applies `matrix` in
 /// its vertex shader and draws only the supplied contiguous ranges.
+///
+/// `gamma` is a display setting of the preview only: the drawn color is raised to `1 / gamma`, so a
+/// dim drive level shows brighter than a screen would show it (a laser's dim light looks brighter
+/// than the same value on a screen). 1 draws the values unchanged.
 public protocol LaserPreviewSink: AnyObject {
     func drawLaserPreview(vertices: [Float], modes: [UInt16], shapes: [Range<Int>],
-                          matrix: [Float], in rect: Rect)
+                          matrix: [Float], gamma: Float, in rect: Rect)
+}
+
+extension LaserPreviewSink {
+    public func drawLaserPreview(vertices: [Float], modes: [UInt16], shapes: [Range<Int>],
+                                 matrix: [Float], in rect: Rect) {
+        drawLaserPreview(vertices: vertices, modes: modes, shapes: shapes, matrix: matrix, gamma: 1, in: rect)
+    }
 }
 
 /// Optional scene-backed caching for primitive draws that have no per-frame

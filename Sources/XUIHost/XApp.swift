@@ -120,7 +120,7 @@ public final class XAppSession<App: XApp> {
 
     /// Drain before submitting the corresponding compiled frame to the renderer.
     public func takeFontTextureUpdates() -> [XUIFontTextureUpdate] {
-        let updates = fontUploads
+        let updates = fontUploads + DynamicTextureRegistry.shared.takePending()
         fontUploads.removeAll(keepingCapacity: true)
         return updates
     }
@@ -129,6 +129,13 @@ public final class XAppSession<App: XApp> {
     public func pointer(_ event: PointerEvent) -> Bool {
         guard let lastFrame else { return false }
         return host.pointer(event, in: lastFrame)
+    }
+
+    /// A wheel or trackpad scroll at `position`; `delta` is how far the content should move, in points.
+    @discardableResult
+    public func scroll(at position: RenderPoint, by delta: RenderPoint) -> Bool {
+        guard let lastFrame else { return false }
+        return host.scroll(at: position, by: delta, in: lastFrame)
     }
 
     /// Cancels the pointer sequence in progress; a held press is told it was cancelled.

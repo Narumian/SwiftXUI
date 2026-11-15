@@ -172,9 +172,9 @@ public final class SceneCanvas: XUI.XCanvas, XUI.ShaderSink, XUI.LayerShaderSink
     }
 
     public func drawLaserPreview(vertices: [Float], modes: [UInt16], shapes: [Range<Int>],
-                                 matrix: [Float], in rect: XUI.Rect) {
+                                 matrix: [Float], gamma: Float, in rect: XUI.Rect) {
         builder.laserPreview(vertices: vertices, modes: modes, shapes: shapes,
-                             matrix: matrix, in: rect.render, layer: layer)
+                             matrix: matrix, gamma: gamma, in: rect.render, layer: layer)
     }
 
     public func drawText(

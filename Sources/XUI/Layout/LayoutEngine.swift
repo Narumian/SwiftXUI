@@ -30,9 +30,11 @@ enum LayoutEngine {
     /// children, so children land on top.
     static func render(_ node: LayoutNode, into context: RenderContext) {
         if node.blocksInput { context.inputSuspendedDepth += 1 }
+        if node.midiLearnPassthrough { context.learnPassthroughDepth += 1 }
         if let scope = node.focusScopeOverride { context.focusScopeStack.append(scope) }
         defer {
             if node.blocksInput { context.inputSuspendedDepth -= 1 }
+            if node.midiLearnPassthrough { context.learnPassthroughDepth -= 1 }
             if node.focusScopeOverride != nil { context.focusScopeStack.removeLast() }
         }
         if let id = node.anchor {
@@ -76,9 +78,13 @@ enum LayoutEngine {
         for child in node.children {
             render(child, into: context)
         }
+        if let target = node.midiLearn { context.addMIDILearnTarget(node.frame, target) }
         // Inner controls must receive a drag before an enclosing scroll view.
         if let gesture = node.dragGesture {
             context.addDragGesture(node.frame, gesture: gesture)
+        }
+        if let scroll = node.scrollRegion {
+            context.addScrollRegion(node.frame, axis: scroll.axis, action: scroll.action)
         }
         if let gesture = node.longPressGesture {
             context.addLongPressGesture(node.frame, gesture: gesture)
