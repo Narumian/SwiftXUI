@@ -105,9 +105,9 @@ public final class DocumentProjectController<Document: Codable & Sendable> {
     }
 
     /// Schedules edits in order. Callers see the new value after it is applied;
-    /// errors are reported in state and unsaved edits remain available to retry.
+    /// after a storage failure, queued writes stop until the document is reopened.
     public func edit(_ name: String, _ change: @escaping @Sendable (inout Document) throws -> Void) {
-        guard let session, !isSwitching, var value = state.document else { return }
+        guard let session, !isSwitching, !saveFailed, var value = state.document else { return }
         do { try change(&value) }
         catch { state.error = error.localizedDescription; return }
         state.document = value
@@ -115,6 +115,7 @@ public final class DocumentProjectController<Document: Codable & Sendable> {
         let previous = pending
         pending = Task {
             await previous?.value
+            guard !saveFailed else { return }
             do {
                 try await session.edit(name) { $0 = snapshot }
                 try await session.save()
@@ -132,6 +133,7 @@ public final class DocumentProjectController<Document: Codable & Sendable> {
 
     public func clearError() { state.error = nil }
     public func reportError(_ error: Error) { state.error = error.localizedDescription }
+    public func flush() async { await pending?.value }
 
     public enum ControllerError: Error { case switchInProgress }
 }

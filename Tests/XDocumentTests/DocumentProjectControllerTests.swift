@@ -69,4 +69,28 @@ final class DocumentProjectControllerTests: XCTestCase {
         XCTAssertFalse(environment.leases[0].released)
         XCTAssertEqual(try Data(contentsOf: first.appendingPathComponent(".example")), Data("outside".utf8))
     }
+
+    func testQueuedEditsStopAfterTheFirstExternalModification() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = TestEnvironment(root: root)
+        let controller = DocumentProjectController(environment: environment, filename: ".example", initial: { Model() })
+        await controller.start()
+        try Data("outside".utf8).write(to: root.appendingPathComponent(".example"))
+
+        var errorUpdates = 0
+        controller.onChange = { state in
+            if state.error != nil { errorUpdates += 1 }
+        }
+        controller.edit("first") { $0.value = 1 }
+        controller.edit("second") { $0.value = 2 }
+        controller.edit("third") { $0.value = 3 }
+        await controller.flush()
+
+        XCTAssertEqual(errorUpdates, 1)
+        XCTAssertEqual(controller.state.document?.value, 3)
+        XCTAssertTrue(controller.state.error?.contains("changed on disk") == true)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(".example")), Data("outside".utf8))
+    }
 }
