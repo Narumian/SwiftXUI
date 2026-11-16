@@ -1,7 +1,7 @@
 import Testing
 import XRender
 import XUI
-import XUIHost
+@testable import XUIHost
 
 @Test @XUIActor func keyModifierBarTogglesTheSharedSoftwareModifier() async throws {
     let state = KeyModifierState()
@@ -15,4 +15,18 @@ import XUIHost
     #expect(host.pointer(.init(phase: .began, position: point), in: frame))
     #expect(host.pointer(.init(phase: .ended, position: point), in: frame))
     #expect(state.snapshot.software == .shift)
+}
+
+@Test @XUIActor func modifierStateChangesInvalidateThePlacedViewTree() async {
+    let state = KeyModifierState()
+    let host = XUIHost(size: RenderSize(width: 180, height: 48), keyModifierState: state)
+    let view = KeyModifierBar(items: [
+        .init(id: "option", modifier: .option, symbol: "⌥", title: "OPTION")
+    ])
+
+    _ = await host.render(time: nil, layoutRevision: 1) { view }
+    state.setSoftware(.option, active: true)
+    let updated = await host.render(time: nil, layoutRevision: 1) { view }
+
+    #expect(updated.stats.layoutPasses == 1)
 }

@@ -42,6 +42,7 @@ public final class XUIHost: @unchecked Sendable {
         let environment: UInt64
         let state: UInt64
         let input: UInt64
+        let keyModifiers: UInt64
         let application: UInt64
         let textFocus: Int
         let keyboardPolicy: KeyboardPolicy
@@ -120,6 +121,7 @@ public final class XUIHost: @unchecked Sendable {
         let key = revision.map {
             LayoutKey(rootType: ObjectIdentifier(V.self), size: size, measurement: measurementRevision,
                       environment: environmentRevision, state: store.layoutRevision, input: inputRevision,
+                      keyModifiers: keyModifierState.snapshot.revision,
                       application: $0, textFocus: textFocus.revision, keyboardPolicy: textFocus.keyboardPolicy,
                       focus: focusStore.selectedID, keyFocus: keyFocus.focusedID)
         }
