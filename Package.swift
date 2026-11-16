@@ -92,6 +92,7 @@ let package = Package(
             dependencies: [
                 "X",
                 "XCombine",
+                "XRender",
                 "XShader",
                 "XUIMacros",
             ]
@@ -123,7 +124,7 @@ let package = Package(
         .testTarget(name: "XShaderTests", dependencies: ["XShader"]),
         .testTarget(name: "XRenderTests", dependencies: ["XRender", "XShader"]),
         .testTarget(name: "XRenderWGPUTests", dependencies: ["XRenderWGPU", "XRender"]),
-        .testTarget(name: "XUITests", dependencies: ["XUI"]),
+        .testTarget(name: "XUITests", dependencies: ["XUI", "XUIHost", "XRender"]),
         .testTarget(
             name: "XUIMacrosTests",
             dependencies: [
