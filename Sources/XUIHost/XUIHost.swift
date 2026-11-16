@@ -18,6 +18,8 @@ public final class XUIHost: @unchecked Sendable {
     public var images: [ImageSource: TextureID]
     public var imageResolver: (@Sendable (ImageSource) -> TextureID?)?
     public let focusStore: FocusStore
+    /// Modifier state shared by platform input, touch controls and every view in the tree.
+    public var keyModifierState: KeyModifierState
     /// Which text field has the keyboard. Shared with every `TextField` in the tree.
     public let textFocus: TextFocusStore
     /// Which drag is under way, and the context menu. Shared with every draggable view in the tree.
@@ -62,6 +64,7 @@ public final class XUIHost: @unchecked Sendable {
         fonts: FontBook? = nil,
         images: [ImageSource: TextureID] = [:],
         imageResolver: (@Sendable (ImageSource) -> TextureID?)? = nil,
+        keyModifierState: KeyModifierState = KeyModifierState(),
         focusStore: FocusStore = FocusStore(),
         textFocus: TextFocusStore = TextFocusStore(),
         dragDrop: DragDropStore = DragDropStore()
@@ -72,6 +75,7 @@ public final class XUIHost: @unchecked Sendable {
         self.fonts = fonts
         self.images = images
         self.imageResolver = imageResolver
+        self.keyModifierState = keyModifierState
         self.focusStore = focusStore
         self.textFocus = textFocus
         self.dragDrop = dragDrop
@@ -96,6 +100,7 @@ public final class XUIHost: @unchecked Sendable {
         var frameEnvironment = environment
         if let time { frameEnvironment.fxTime = time }
         frameEnvironment.environmentObject(focusStore)
+        frameEnvironment.environmentObject(keyModifierState)
         frameEnvironment.environmentObject(textFocus)
         frameEnvironment.environmentObject(dragDrop)
         frameEnvironment.environmentObject(keyFocus)
