@@ -30,7 +30,7 @@ public struct DocumentCodec<Document: Codable & Sendable>: Sendable {
     }
 }
 
-public enum DocumentSessionError: Error, Equatable, Sendable {
+public enum DocumentSessionError: Error, Equatable, Sendable, LocalizedError {
     case closed
     case unsavedChanges
     case undoUnavailable
@@ -38,6 +38,18 @@ public enum DocumentSessionError: Error, Equatable, Sendable {
     case externalModification
     case editInProgress
     case noEditInProgress
+
+    public var errorDescription: String? {
+        switch self {
+        case .closed: "This document session is closed."
+        case .unsavedChanges: "This document has unsaved changes."
+        case .undoUnavailable: "There is no edit to undo."
+        case .redoUnavailable: "There is no edit to redo."
+        case .externalModification: "The document changed on disk since it was opened. Reopen it before editing again."
+        case .editInProgress: "Finish or cancel the current edit before saving."
+        case .noEditInProgress: "There is no edit in progress to finish or cancel."
+        }
+    }
 }
 
 /// Immutable metadata suitable for presenting commands and save state.
