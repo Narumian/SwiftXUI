@@ -93,4 +93,28 @@ final class DocumentProjectControllerTests: XCTestCase {
         XCTAssertTrue(controller.state.error?.contains("changed on disk") == true)
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(".example")), Data("outside".utf8))
     }
+
+    func testConflictCanBeClearedOnlyByDiscardingAndReloading() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = TestEnvironment(root: root)
+        let controller = DocumentProjectController(environment: environment, filename: ".example", initial: { Model() })
+        await controller.start()
+        try JSONEncoder().encode(Model(value: 9)).write(to: root.appendingPathComponent(".example"))
+        controller.edit("local") { $0.value = 5 }
+        await controller.flush()
+
+        controller.clearError()
+        XCTAssertNotNil(controller.state.error)
+        try await controller.discardChangesAndReload()
+        XCTAssertNil(controller.state.error)
+        XCTAssertEqual(controller.state.document?.value, 9)
+
+        controller.edit("after reload") { $0.value = 10 }
+        await controller.flush()
+        XCTAssertEqual(controller.state.document?.value, 10)
+        let saved = try JSONDecoder().decode(Model.self, from: Data(contentsOf: root.appendingPathComponent(".example")))
+        XCTAssertEqual(saved.value, 10)
+    }
 }

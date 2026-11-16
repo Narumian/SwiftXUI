@@ -69,6 +69,24 @@ public final class DocumentProjectController<Document: Codable & Sendable> {
         try await open(folder: folder, page: page, useDefaultInitial: false)
     }
 
+    /// Discards local edits from a failed save and replaces the session with the saved file.
+    public func discardChangesAndReload() async throws {
+        guard let folder = state.folder else { throw ControllerError.noOpenProject }
+        guard !isSwitching else { throw ControllerError.switchInProgress }
+        isSwitching = true
+        defer { isSwitching = false }
+        await pending?.value
+        let url = folder.appendingPathComponent(filename, isDirectory: false)
+        let next = try DocumentSession<Document, LocalDocumentStorage>.open(at: url, storage: .init())
+        let document = try await next.document()
+        try validate(document)
+        session = next
+        saveFailed = false
+        state.document = document
+        state.revision = UUID()
+        state.error = nil
+    }
+
     private func open(folder: URL, page: String, useDefaultInitial: Bool) async throws {
         guard !isSwitching else { throw ControllerError.switchInProgress }
         isSwitching = true
@@ -131,9 +149,12 @@ public final class DocumentProjectController<Document: Codable & Sendable> {
         state.revision = UUID()
     }
 
-    public func clearError() { state.error = nil }
+    public func clearError() {
+        guard !saveFailed else { return }
+        state.error = nil
+    }
     public func reportError(_ error: Error) { state.error = error.localizedDescription }
     public func flush() async { await pending?.value }
 
-    public enum ControllerError: Error { case switchInProgress }
+    public enum ControllerError: Error { case switchInProgress, noOpenProject }
 }
