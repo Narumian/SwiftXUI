@@ -51,8 +51,9 @@ enum _EnvironmentObjectContext {
     }
 }
 
+/// Resolves a shared object from the current view-tree task; the wrapper itself stores no reference.
 @propertyWrapper
-public struct EnvironmentObject<Object: AnyObject> {
+public struct EnvironmentObject<Object: AnyObject>: @unchecked Sendable {
     public init() {}
 
     public var wrappedValue: Object {
