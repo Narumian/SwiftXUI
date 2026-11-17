@@ -44,6 +44,12 @@ public struct KeyModifierBar: XView {
                 .onTapGesture(id: "modifier.\(item.id)", label: "Toggle \(item.title)") {
                     state.setSoftware(item.modifier, active: !softwareActive)
                 }
+                .gesture(PressGesture()
+                    .onPressed { state.setSoftware(item.modifier, active: true) }
+                    .onReleased { state.setSoftware(item.modifier, active: false) }
+                    .onCancelled { state.setSoftware(item.modifier, active: false) })
+                // Long holds use the momentary PressGesture above; recognizing the hold suppresses the tap toggle.
+                .onLongPressGesture(minimumDuration: 0.5) {}
                 if let target = item.midiTarget {
                     content.midiLearnTarget(target)
                 } else {
