@@ -34,6 +34,8 @@ public final class FileTreeModel: @unchecked Sendable {
         public var reveal: GridReveal?
         /// The tree's last scroll position, kept with the model so a rebuilt view can restore it.
         public var scrollPosition = GridScrollPosition()
+        /// Which row holds which, for pinning the folders above the first visible row.
+        public var hierarchy = GridHierarchy()
         /// Bumps whenever `rows` change.
         public var generation = 0
     }
@@ -228,6 +230,18 @@ public final class FileTreeModel: @unchecked Sendable {
             state.selected = state.rows[index].key
             revealToken += 1
             state.reveal = GridReveal(item: index, token: revealToken)
+        }
+        invalidate()
+    }
+
+    /// Selects a row and scrolls it to the top of the tree, under the folders that hold it (a click on a pinned folder).
+    /// The folder stays as it is: pinned rows are for finding the way, and a click must not close what is being read.
+    public func jump(toRow index: Int) {
+        lock.withLock {
+            guard state.rows.indices.contains(index) else { return }
+            state.selected = state.rows[index].key
+            revealToken += 1
+            state.reveal = GridReveal(item: index, token: revealToken, top: true)
         }
         invalidate()
     }
@@ -462,6 +476,7 @@ public final class FileTreeModel: @unchecked Sendable {
             }
             if searching { rows = Self.matching(rows, query: state.query) }
             state.rows = rows
+            state.hierarchy = GridHierarchy(depths: rows.map(\.depth))
             state.generation &+= 1
         }
         invalidate()

@@ -77,6 +77,7 @@ public struct LayoutHost {
                 shaders: renderContext.shaders,
                 controls: renderContext.controls,
                 tapGestures: renderContext.tapGestures,
+                toolTips: renderContext.toolTips,
                 dragGestures: renderContext.dragGestures,
                 scrollRegions: renderContext.scrollRegions,
                 longPressGestures: renderContext.longPressGestures,

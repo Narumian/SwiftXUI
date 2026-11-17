@@ -46,7 +46,13 @@ public struct FileTreeView: XView {
                         Color(Palette.background)
                         LazyGrid(axis: .vertical, tracks: 1, count: snapshot.rows.count, length: .fixed(rowHeight),
                                  spacing: 0, resetKey: "", reveal: snapshot.reveal,
-                                 initialPosition: snapshot.scrollPosition, onPositionChange: model.setScrollPosition) { index, size in
+                                 initialPosition: snapshot.scrollPosition, onPositionChange: model.setScrollPosition,
+                                 hierarchy: snapshot.hierarchy,
+                                 pinned: { index, size, isLowest in
+                                     FileTreeRow(model: model, row: snapshot.rows.indices.contains(index) ? snapshot.rows[index] : nil,
+                                                 index: index, size: size, indent: indent, selected: snapshot.selected,
+                                                 dropTarget: snapshot.dropTarget, keyFocused: isFocused, pin: .init(isLowest: isLowest))
+                                 }) { index, size in
                             FileTreeRow(model: model, row: snapshot.rows.indices.contains(index) ? snapshot.rows[index] : nil,
                                         index: index, size: size, indent: indent, selected: snapshot.selected,
                                         dropTarget: snapshot.dropTarget, keyFocused: isFocused)
@@ -109,6 +115,13 @@ struct FileTreeRow: XView {
     let dropTarget: FileTreeModel.NodeKey?
     /// Whether the keyboard is aimed at the tree: the selection is then drawn in the accent colour, like a focused source list.
     let keyFocused: Bool
+    /// Set when the row is held at the top of the tree over the rows scrolling under it.
+    var pin: Pin?
+
+    struct Pin: Equatable {
+        /// The lowest pinned row closes the stack with a rule.
+        var isLowest: Bool
+    }
 
     var body: some XView {
         if let row {
@@ -119,10 +132,19 @@ struct FileTreeRow: XView {
             let isSelected = selected == key
             let isTarget = dropTarget == key
             let keyFocused = keyFocused
+            let pin = pin
             DrawLayer(size: { _ in size }) { rect, context in
+                if let pin {
+                    // Opaque, so the rows scrolling under it do not show through.
+                    context.canvas.fillRect(rect, color: Palette.panel)
+                    if pin.isLowest { context.canvas.fillRect(Rect(x: rect.x, y: rect.y + rect.height - 1, width: rect.width, height: 1), color: Palette.selected) }
+                }
                 FileTreeRow.paint(row, selected: isSelected, focused: keyFocused, targeted: isTarget, indent: indent, types: types, in: rect, context: context)
             }
-            .onTapGesture(id: "tree.row", label: row.item.name) { model.activate(row: index) }
+            .onTapGesture(id: pin == nil ? "tree.row" : "tree.pinned", label: row.item.name) {
+                if pin == nil { model.activate(row: index) } else { model.jump(toRow: index) }
+            }
+            .toolTip(row.item.name)
             .draggable(entry, cornerRadius: 6, id: key)
             .contextMenu { model.contextMenu?(entry) ?? [] }
             .dropDestination(for: WorkspaceEntry.self,

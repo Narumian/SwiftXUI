@@ -219,6 +219,38 @@ if onlyScenario == nil || onlyScenario == "tree" {
         }
     }
 
+    // Pinned folders: a deep tree scrolled so its containers are held at the top, at a few offsets.
+    do {
+        let deep = media.appendingPathComponent("Deep/Alpha/Beta")
+        try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: media.appendingPathComponent("Deep/Alpha/Gamma"), withIntermediateDirectories: true)
+        for i in 0..<30 { try Data([1]).write(to: deep.appendingPathComponent("beta \(i).png")) }
+        for i in 0..<30 { try Data([1]).write(to: media.appendingPathComponent("Deep/Alpha/Gamma/gamma \(i).png")) }
+        for i in 0..<10 { try Data([1]).write(to: media.appendingPathComponent("Deep/Alpha/alpha \(i).png")) }
+        for (name, back, intra) in [("pinned", 6, 0.0), ("pinned-half", 6, 13.0), ("pinned-swap6", 0, 6.0), ("pinned-swap13", 0, 13.0), ("pinned-swap20", 0, 20.0)] {
+            let model = FileTreeModel(workspace: workspace, folderID: folderID)
+            await model.reload()
+            for path in ["Deep", "Deep/Alpha", "Deep/Alpha/Beta", "Deep/Alpha/Gamma"] {
+                model.expand(.init(folderID: folderID, path: path))
+                for _ in 0..<100 where model.snapshot().rows.contains(where: { $0.isLoading }) { try? await Task.sleep(nanoseconds: 10_000_000) }
+            }
+            let rows = model.snapshot().rows
+            // "swap": the last Beta file leaving and Gamma coming in.
+            let anchor = name.hasPrefix("pinned-swap")
+                ? (rows.firstIndex { $0.item.name == "Gamma" } ?? 0) - 4
+                : (rows.firstIndex { $0.item.name == "beta 0.png" } ?? 0) + back
+            model.setScrollPosition(GridScrollPosition(item: anchor, intra: intra))
+            for shape in [PreviewShape.tablet] where onlyShape == nil || shape.name == onlyShape {
+                let result = try await XPreview(fonts: fonts, measuredFrames: 4).render(shape, script: { driver in
+                    await driver.advance(frames: 4)
+                }) {
+                    DragDropArea { FileTreeView(model: model) }
+                }
+                try result.png.write(to: outDirectory.appendingPathComponent("tree-\(name)-\(shape.name).png"))
+            }
+        }
+    }
+
     // The cost of opening one big folder: list, order, flatten.
     let model = FileTreeModel(workspace: workspace, folderID: folderID)
     await model.reload()

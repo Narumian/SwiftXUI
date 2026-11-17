@@ -77,6 +77,8 @@ final class LayoutNode {
     var tapGesture: (() -> Void)?
     var tapGestureID: String?
     var tapGestureLabel: String?
+    /// Native help tag attached to this resolved frame by `.toolTip(_:)`.
+    var toolTip: String?
     /// Drag gesture registered by `.gesture(DragGesture(...))`.
     var dragGesture: DragGesture?
     /// Wheel and trackpad scrolling of this node (a scroll view's or a lazy grid's), along `axis`.
@@ -97,6 +99,10 @@ final class LayoutNode {
     /// This subtree paints but contributes no regions, controls or taps (the
     /// screen behind a presented sheet).
     var blocksInput = false
+    /// This node is painted over its siblings and takes the pointer before them (a pinned row over the rows under it).
+    /// The parent says `floorsLiftedInput`.
+    var liftsInput = false
+    var floorsLiftedInput = false
     /// Set by `.midiLearnTarget`: in learn mode an overlay takes this node's place for the pointer.
     var midiLearn: MIDILearnTarget?
     /// Set by `.midiLearnPassthrough`: this subtree keeps its input while learn mode is on.

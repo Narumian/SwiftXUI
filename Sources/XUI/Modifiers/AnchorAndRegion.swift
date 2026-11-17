@@ -58,6 +58,19 @@ public struct _TapGestureModifier<Content: XView>: XView, _PrimitiveXView {
     }
 }
 
+public struct _ToolTipModifier<Content: XView>: XView, _PrimitiveXView {
+    public typealias Body = Never
+    let content: Content
+    let message: String
+
+    @XUIActor
+    func _lower(id stateID: StateIdentity, store: StateStore) async -> [LayoutNode] {
+        let wrapper = LayoutNode(layout: PassthroughLayout(), children: await lower(content, id: stateID, store: store))
+        wrapper.toolTip = message
+        return [wrapper]
+    }
+}
+
 public struct _DragGestureModifier<Content: XView>: XView, _PrimitiveXView {
     public typealias Body = Never
     let content: Content
@@ -184,5 +197,11 @@ public extension XView {
     /// the payload when a pointer/touch ends inside the resolved frame.
     func onTapGesture<P: Hashable>(_ payload: P) -> _RegionModifier<Self> {
         region(payload)
+    }
+
+    /// Attach an operating-system hover tooltip to this view's resolved frame.
+    /// Hosts that do not provide native tooltips can ignore the metadata.
+    func toolTip(_ message: String) -> _ToolTipModifier<Self> {
+        _ToolTipModifier(content: self, message: message)
     }
 }

@@ -139,3 +139,138 @@ func gridScrollsWithTheWheelAndStaysInsideItsContent() async {
     let (atStart, _) = await renderGrid(store: store)
     #expect(atStart.fills.first?.rect == Rect(x: 0, y: 0, width: 50, height: 50))
 }
+
+// MARK: - Pinned containers
+
+/// a            0
+///   b          1
+///     c        2
+///       x      3
+///       y      4
+///   d          5
+/// e            6
+private let outline = GridHierarchy(depths: [0, 1, 2, 3, 3, 1, 0])
+private let pinViewport = Size(width: 100, height: 200)
+
+private func pinGeometry() -> LazyGridGeometry {
+    LazyGridGeometry(axis: .vertical, tracks: 1, count: 7, spacing: 0, length: .fixed(50), viewport: pinViewport)
+}
+
+@Test
+func gridHierarchyFindsContainersAndEnds() {
+    #expect(outline.parents == [-1, 0, 1, 2, 2, 0, -1])
+    #expect(outline.ends == [6, 5, 5, 4, 5, 6, 7])
+    #expect(outline.ancestors(of: 4) == [0, 1, 2])
+    #expect(outline.ancestorCount(of: 5) == 1)
+    #expect(outline.ancestorCount(of: 6) == 0)
+}
+
+@Test
+func gridPinsNothingAtTheTopLevel() {
+    #expect(pinGeometry().pinned(at: 0, hierarchy: outline).isEmpty)
+}
+
+@Test
+func gridPinsTheChainAboveTheFirstRow() {
+    // At 100 the list starts at c; a, b, c are pinned and the rows x, y that scrolled under them stay hidden.
+    let pinned = pinGeometry().pinned(at: 100, hierarchy: outline)
+    #expect(pinned == [GridPinnedItem(item: 0, y: 0), GridPinnedItem(item: 1, y: 50), GridPinnedItem(item: 2, y: 100)])
+}
+
+@Test
+func gridPushesPinnedContainersOutTogetherWhenTheyEndTogether() {
+    // At 150 b and c end together: c slides up, b goes with it, tucked under a, which holds on.
+    #expect(pinGeometry().pinned(at: 150, hierarchy: outline) == [GridPinnedItem(item: 0, y: 0), GridPinnedItem(item: 2, y: 50)])
+    // At 200 only a is left.
+    #expect(pinGeometry().pinned(at: 200, hierarchy: outline) == [GridPinnedItem(item: 0, y: 0)])
+}
+
+/// a            0
+///   b          1
+///     c        2
+///       x      3
+///     c2       4
+///       y      5
+///   d          6
+private let swapOutline = GridHierarchy(depths: [0, 1, 2, 3, 2, 3, 1])
+
+@Test
+func gridKeepsTheParentWhenOnlyTheDeepestContainerChanges() {
+    // c ends while b goes on with c2: c slides up under b, b does not move.
+    #expect(pinGeometry().pinned(at: 75, hierarchy: swapOutline)
+            == [GridPinnedItem(item: 0, y: 0), GridPinnedItem(item: 1, y: 50), GridPinnedItem(item: 2, y: 75)])
+    // Once c is under b it is not drawn at all.
+    #expect(pinGeometry().pinned(at: 150, hierarchy: swapOutline) == [GridPinnedItem(item: 0, y: 0), GridPinnedItem(item: 1, y: 50)])
+}
+
+@Test
+func gridPinsNothingForSeveralTracks() {
+    let geometry = LazyGridGeometry(axis: .vertical, tracks: 2, count: 7, spacing: 0, length: .fixed(50), viewport: pinViewport)
+    #expect(geometry.pinned(at: 100, hierarchy: outline).isEmpty)
+}
+
+@XUIActor
+private func renderPinnedGrid(offsetItem: Int, store: StateStore) async -> RenderResult {
+    let view = LazyGrid(axis: .vertical, tracks: 1, count: 7, length: .fixed(50), spacing: 0,
+                        initialPosition: GridScrollPosition(item: offsetItem, intra: 0), hierarchy: outline,
+                        pinned: { index, size, _ in
+        Color.blue.frame(width: .pt(size.width), height: .pt(size.height))
+            .onTapGesture(id: "pinned.\(index)", label: "pinned \(index)") {}
+    }) { index, size in
+        Color.red.frame(width: .pt(size.width), height: .pt(size.height))
+            .onTapGesture(id: "cell.\(index)", label: "cell \(index)") {}
+    }
+    return await LayoutHost(canvas: pinViewport).render(view, into: RecordingCanvas(), store: store)
+}
+
+@Test @XUIActor
+func gridPinnedRowsTakeThePointerOverRowsUnderThem() async {
+    let result = await renderPinnedGrid(offsetItem: 2, store: StateStore())
+    // The row c scrolled to the top is shown pinned, not twice; a tap at the top lands on a pinned row.
+    let ids = result.tapGestures.compactMap(\.id)
+    #expect(ids.filter { $0 == "cell.2" }.isEmpty)
+    #expect(ids.contains("pinned.0") && ids.contains("pinned.2"))
+    #expect(result.tapGestures.first(where: { $0.rect.contains(Point(x: 10, y: 120)) })?.id == "pinned.2")
+    #expect(result.tapGestures.first(where: { $0.rect.contains(Point(x: 10, y: 170)) })?.id == "cell.5")
+}
+
+@Test @XUIActor
+func gridRevealPutsAnItemUnderTheContainersPinnedAboveIt() async {
+    let view = LazyGrid(axis: .vertical, tracks: 1, count: 7, length: .fixed(50), spacing: 0,
+                        reveal: GridReveal(item: 4, token: 1, top: true), hierarchy: outline,
+                        pinned: { index, size, _ in
+        Color.blue.frame(width: .pt(size.width), height: .pt(size.height)).onTapGesture(id: "pinned.\(index)", label: "") {}
+    }) { index, size in
+        Color.red.frame(width: .pt(size.width), height: .pt(size.height)).onTapGesture(id: "cell.\(index)", label: "") {}
+    }
+    let result = await LayoutHost(canvas: pinViewport).render(view, into: RecordingCanvas(), store: StateStore())
+    let ids = result.tapGestures.compactMap(\.id)
+    #expect(ids.contains("pinned.0") && ids.contains("pinned.1") && ids.contains("pinned.2"))
+    #expect(result.tapGestures.first(where: { $0.id == "cell.4" })?.rect.y == 150)
+}
+
+@Test
+func gridPinnedRowsNeverLeaveAGapAboveThem() {
+    var seed: UInt64 = 7
+    func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+    for _ in 0..<300 {
+        var depths: [Int] = []
+        var depth = 0
+        for _ in 0..<(5 + next(40)) {
+            depth = max(0, min(depth + 1, depth + next(3) - 1 - (next(4) == 0 ? 2 : 0)))
+            depths.append(depth)
+        }
+        let hierarchy = GridHierarchy(depths: depths)
+        let geometry = LazyGridGeometry(axis: .vertical, tracks: 1, count: depths.count, spacing: 0, length: .fixed(26), viewport: Size(width: 100, height: 200))
+        var offset = 0.0
+        while offset <= geometry.maxOffset {
+            let pinned = geometry.pinned(at: offset, hierarchy: hierarchy)
+            if let top = pinned.first {
+                #expect(top.y <= 0, "depths \(depths) offset \(offset): pinned \(pinned)")
+                // Drawn pinned rows leave no hole between them.
+                for (a, b) in zip(pinned, pinned.dropFirst()) { #expect(b.y <= a.y + 26, "depths \(depths) offset \(offset): \(pinned)") }
+            }
+            offset += 1
+        }
+    }
+}

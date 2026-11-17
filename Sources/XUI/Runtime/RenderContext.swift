@@ -86,6 +86,18 @@ public struct ResolvedTapGesture {
     }
 }
 
+/// A native help tag resolved to a view's frame. Platform hosts may present it
+/// using the operating system's hover delay and edge-aware tooltip placement.
+public struct ResolvedToolTip: Equatable, Sendable {
+    public var rect: Rect
+    public var message: String
+
+    public init(rect: Rect, message: String) {
+        self.rect = rect
+        self.message = message
+    }
+}
+
 /// A resolved long-press target after layout.
 public struct ResolvedLongPressGesture: @unchecked Sendable {
     public let rect: Rect
@@ -110,6 +122,7 @@ public final class RenderContext {
     public private(set) var shaders: [ResolvedShader] = []
     public private(set) var controls: [ResolvedControl] = []
     public private(set) var tapGestures: [ResolvedTapGesture] = []
+    public private(set) var toolTips: [ResolvedToolTip] = []
     public private(set) var dragGestures: [ResolvedDragGesture] = []
     public private(set) var scrollRegions: [ResolvedScrollRegion] = []
     public private(set) var longPressGestures: [ResolvedLongPressGesture] = []
@@ -171,6 +184,11 @@ public final class RenderContext {
         tapGestures.append(ResolvedTapGesture(rect: rect, id: id, label: label, action: action))
     }
 
+    func addToolTip(_ rect: Rect, message: String) {
+        guard acceptsInput, !message.isEmpty else { return }
+        toolTips.append(ResolvedToolTip(rect: rect, message: message))
+    }
+
     package func addDragGesture(_ rect: Rect, gesture: DragGesture) {
         guard acceptsInput else { return }
         dragGestures.append(ResolvedDragGesture(rect: rect, gesture: gesture))
@@ -226,6 +244,41 @@ public final class RenderContext {
         anchors[id] = rect
     }
 
+    /// How many pointer targets of each kind are registered so far.
+    struct InputMark {
+        var regions = 0, controls = 0, taps = 0, toolTips = 0, drags = 0, longPresses = 0
+        var presses = 0, dragSources = 0, dropTargets = 0, contextMenus = 0
+    }
+
+    /// Hit tests take the first target that contains the pointer, which is the one painted first. Targets of a subtree painted
+    /// over its siblings are moved in front of the targets registered since `floor`, so they win where they cover them.
+    var inputFloors: [InputMark] = []
+
+    func inputMark() -> InputMark {
+        InputMark(regions: regions.count, controls: controls.count, taps: tapGestures.count, toolTips: toolTips.count,
+                  drags: dragGestures.count, longPresses: longPressGestures.count, presses: pressGestures.count,
+                  dragSources: dragSources.count, dropTargets: dropTargets.count, contextMenus: contextMenus.count)
+    }
+
+    func liftInput(since mark: InputMark, to floor: InputMark) {
+        func lift<T>(_ list: inout [T], _ since: Int, _ floor: Int) {
+            guard since < list.count, floor < since else { return }
+            let moved = Array(list[since...])
+            list.removeSubrange(since...)
+            list.insert(contentsOf: moved, at: floor)
+        }
+        lift(&regions, mark.regions, floor.regions)
+        lift(&controls, mark.controls, floor.controls)
+        lift(&tapGestures, mark.taps, floor.taps)
+        lift(&toolTips, mark.toolTips, floor.toolTips)
+        lift(&dragGestures, mark.drags, floor.drags)
+        lift(&longPressGestures, mark.longPresses, floor.longPresses)
+        lift(&pressGestures, mark.presses, floor.presses)
+        lift(&dragSources, mark.dragSources, floor.dragSources)
+        lift(&dropTargets, mark.dropTargets, floor.dropTargets)
+        lift(&contextMenus, mark.contextMenus, floor.contextMenus)
+    }
+
     /// Register a hit region from inside a `DrawLayer` — for sub-areas a leaf
     /// paints itself (per-enemy hitboxes, a row of buttons drawn in one pass).
     public func hitRegion(_ rect: Rect, _ payload: some Hashable) {
@@ -254,6 +307,7 @@ public struct RenderResult {
     public var shaders: [ResolvedShader]
     public var controls: [ResolvedControl]
     public var tapGestures: [ResolvedTapGesture]
+    public var toolTips: [ResolvedToolTip]
     public var dragGestures: [ResolvedDragGesture]
     public var scrollRegions: [ResolvedScrollRegion]
     public var longPressGestures: [ResolvedLongPressGesture]
@@ -269,6 +323,7 @@ public struct RenderResult {
         shaders: [ResolvedShader] = [],
         controls: [ResolvedControl] = [],
         tapGestures: [ResolvedTapGesture] = [],
+        toolTips: [ResolvedToolTip] = [],
         dragGestures: [ResolvedDragGesture] = [],
         scrollRegions: [ResolvedScrollRegion] = [],
         longPressGestures: [ResolvedLongPressGesture] = [],
@@ -283,6 +338,7 @@ public struct RenderResult {
         self.shaders = shaders
         self.controls = controls
         self.tapGestures = tapGestures
+        self.toolTips = toolTips
         self.dragGestures = dragGestures
         self.scrollRegions = scrollRegions
         self.longPressGestures = longPressGestures

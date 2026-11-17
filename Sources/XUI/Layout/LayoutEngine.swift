@@ -29,6 +29,7 @@ enum LayoutEngine {
     /// Paint the tree and collect anchors / regions. Parent paints before its
     /// children, so children land on top.
     static func render(_ node: LayoutNode, into context: RenderContext) {
+        let liftMark = node.liftsInput && !context.inputFloors.isEmpty ? context.inputMark() : nil
         if node.blocksInput { context.inputSuspendedDepth += 1 }
         if node.midiLearnPassthrough { context.learnPassthroughDepth += 1 }
         if let scope = node.focusScopeOverride { context.focusScopeStack.append(scope) }
@@ -53,6 +54,9 @@ enum LayoutEngine {
         if let control = node.control {
             context.addControl(control, rect: node.frame)
         }
+        if let toolTip = node.toolTip {
+            context.addToolTip(node.frame, message: toolTip)
+        }
         if let scrollViewportID = node.scrollViewportID {
             context.addScrollViewport(id: scrollViewportID, rect: node.frame)
         }
@@ -75,9 +79,11 @@ enum LayoutEngine {
             }
             if drawStart != 0 { XViewProfiler.record("draw", type: String(reflecting: type(of: node.layout)), startedAt: drawStart) }
         }
+        if node.floorsLiftedInput { context.inputFloors.append(context.inputMark()) }
         for child in node.children {
             render(child, into: context)
         }
+        if node.floorsLiftedInput { context.inputFloors.removeLast() }
         if let target = node.midiLearn { context.addMIDILearnTarget(node.frame, target) }
         // Inner controls must receive a drag before an enclosing scroll view.
         if let gesture = node.dragGesture {
@@ -99,6 +105,7 @@ enum LayoutEngine {
         if let action = node.tapGesture, node.tapGestureAfterChildren {
             context.addTapGesture(node.frame, id: node.tapGestureID, label: node.tapGestureLabel, action: action)
         }
+        if let liftMark, let floor = context.inputFloors.last { context.liftInput(since: liftMark, to: floor) }
         if layerShader != nil {
             (context.canvas as? LayerShaderSink)?.endLayerShader()
         }
