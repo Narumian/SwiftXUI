@@ -272,6 +272,15 @@ struct Letterbox {
         return PixelRect(x: UInt32(x0), y: UInt32(y0), width: UInt32(max(x1 - x0, 0)), height: UInt32(max(y1 - y0, 0)))
     }
 
+    /// A clip rect in framebuffer pixels, each edge on the nearest pixel. Cutting the start down and the length short let a
+    /// row scrolled under the top edge of a list show a pixel of itself above the list.
+    func clipPixels(_ rect: RenderRect) -> PixelRect {
+        let exact = exactPixels(rect)
+        let x0 = max(exact.x.rounded(), 0), y0 = max(exact.y.rounded(), 0)
+        let x1 = max((exact.x + exact.z).rounded(), 0), y1 = max((exact.y + exact.w).rounded(), 0)
+        return PixelRect(x: UInt32(x0), y: UInt32(y0), width: UInt32(max(x1 - x0, 0)), height: UInt32(max(y1 - y0, 0)))
+    }
+
     func pixels(_ rect: RenderRect) -> PixelRect {
         let x = fit ? offsetX + max(rect.x, 0) * scale : max(rect.x, 0) / canvas.width * fb.width
         let y = fit ? offsetY + max(rect.y, 0) * scale : max(rect.y, 0) / canvas.height * fb.height
@@ -423,7 +432,7 @@ public enum SceneCompiler {
             }
             shapeRun = nil
         }
-        func clip(_ r: RenderRect?) -> PixelRect? { r.map(box.pixels) }
+        func clip(_ r: RenderRect?) -> PixelRect? { r.map(box.clipPixels) }
         func appendFontDraws(_ ranges: [(TextureID, Range<Int>)], offset: Int, scissor: PixelRect?) {
             for (texture, range) in ranges {
                 let rebased = (range.lowerBound + offset)..<(range.upperBound + offset)

@@ -171,6 +171,20 @@ private func square(_ layer: RenderLayer, color: RenderColor = .white) -> DrawCo
     }
 }
 
+@Test func clipEdgesFallOnTheNearestPixel() {
+    // A list whose top edge lies between two pixels: a row scrolled under it must not show a pixel above it.
+    var scene = Scene()
+    scene.append(square(.ui))
+    scene.append(.shape(ShapeCommand(
+        geometry: .rect(RenderRect(x: 0, y: 0, width: 10, height: 10), corner: 0),
+        color: .white, layer: .ui, clip: RenderRect(x: 3, y: 47.6, width: 20, height: 40.5))))
+    let frame = SceneCompiler.compile(scene, canvas: RenderSize(width: 100, height: 100),
+                                      framebuffer: RenderSize(width: 100, height: 100))
+    guard case .shapes(_, let scissor) = frame.draws[1] else { Issue.record("expected scissored shapes"); return }
+    // 47.6 -> 48 (not 47); the bottom edge 88.1 -> 88, so the height is 40.
+    #expect(scissor == PixelRect(x: 3, y: 48, width: 20, height: 40))
+}
+
 @Test func ndcConversionPutsOriginTopLeft() {
     var scene = Scene()
     scene.append(.shape(ShapeCommand(
