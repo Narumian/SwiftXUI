@@ -24,7 +24,7 @@ public struct ResolvedDragGesture: @unchecked Sendable {
     }
 }
 
-/// The minimal state machine for one active tap/drag/long-press sequence.
+/// The minimal state machine for active tap/drag/long-press sequences, one per pointer.
 ///
 /// This intentionally handles one pointer at a time. Pointer capture begins
 /// when a pointer-down hits a tap or drag region and remains with that
@@ -44,7 +44,7 @@ public struct GestureRuntime: Sendable {
     }
 
     private let tapSlop: Double
-    private var activeSequence: ActiveSequence?
+    private var activeSequences: [Int: ActiveSequence] = [:]
 
     public init(tapSlop: Double = 10) {
         self.tapSlop = max(0, tapSlop)
@@ -60,7 +60,7 @@ public struct GestureRuntime: Sendable {
     ) -> Bool {
         switch input.phase {
         case .began:
-            guard activeSequence == nil else { return false }
+            guard activeSequences[input.id] == nil else { return false }
             let tap = render.tapGestures.first(where: { $0.rect.contains(input.position) })
             let drag = render.dragGestures.first(where: { $0.rect.contains(input.position) })
             let longPress = render.longPressGestures.first(where: { $0.rect.contains(input.position) })
@@ -68,7 +68,7 @@ public struct GestureRuntime: Sendable {
             guard tap != nil || drag != nil || longPress != nil || press != nil else {
                 return false
             }
-            activeSequence = ActiveSequence(
+            let active = ActiveSequence(
                 pointerID: input.id,
                 startLocation: input.position,
                 tap: tap,
@@ -79,6 +79,7 @@ public struct GestureRuntime: Sendable {
                 tapEligible: true,
                 dragStarted: drag?.minimumDistance == 0
             )
+            activeSequences[input.id] = active
             press?.performPressed()
             // A drag with no minimum distance begins at touch-down: tell it so right away, with no movement yet,
             // so a press can be shown before the finger moves or lifts.
@@ -88,7 +89,7 @@ public struct GestureRuntime: Sendable {
             return true
 
         case .moved:
-            guard var active = activeSequence, active.pointerID == input.id else {
+            guard var active = activeSequences[input.id] else {
                 return false
             }
 
@@ -99,7 +100,7 @@ public struct GestureRuntime: Sendable {
             if let drag = active.drag, !active.dragStarted, distance >= drag.minimumDistance {
                 active.dragStarted = true
             }
-            activeSequence = active
+            activeSequences[input.id] = active
             if active.dragStarted, let drag = active.drag {
                 drag.performChanged(
                     makeValue(input: input, startLocation: active.startLocation)
@@ -108,10 +109,9 @@ public struct GestureRuntime: Sendable {
             return true
 
         case .ended:
-            guard let active = activeSequence, active.pointerID == input.id else {
+            guard let active = activeSequences.removeValue(forKey: input.id) else {
                 return false
             }
-            defer { activeSequence = nil }
             let value = makeValue(input: input, startLocation: active.startLocation)
             active.press?.performReleased()
             if active.dragStarted, let drag = active.drag {
@@ -126,10 +126,9 @@ public struct GestureRuntime: Sendable {
             return true
 
         case .cancelled:
-            guard let active = activeSequence, active.pointerID == input.id else {
+            guard let active = activeSequences.removeValue(forKey: input.id) else {
                 return false
             }
-            activeSequence = nil
             active.press?.performCancelled()
             return true
         }
@@ -138,17 +137,16 @@ public struct GestureRuntime: Sendable {
     /// Drops the active sequence without finishing it: the pointer now belongs to something else
     /// (a lifted drag). Nothing is performed but the press's cancellation, as with `.cancelled`.
     public mutating func cancel(pointerID: Int) {
-        guard let active = activeSequence, active.pointerID == pointerID else { return }
-        activeSequence = nil
+        guard let active = activeSequences.removeValue(forKey: pointerID) else { return }
         active.press?.performCancelled()
     }
 
     /// Ends the active sequence, if any, as cancelled: the app lost focus or the view is going away. A held
     /// press is told, so whatever it started can stop.
     public mutating func cancelAll() {
-        guard let active = activeSequence else { return }
-        activeSequence = nil
-        active.press?.performCancelled()
+        let active = activeSequences.values.sorted { $0.pointerID < $1.pointerID }
+        activeSequences.removeAll(keepingCapacity: true)
+        active.forEach { $0.press?.performCancelled() }
     }
 
     private func makeValue(
