@@ -103,6 +103,7 @@ public final class WGPURenderer: XTextureRenderer {
     private let adapter: WGPUAdapter
     let device: WGPUDevice
     let queue: WGPUQueue
+    let sharedContextStorage: WGPUSharedContext
     private let shader: WGPUShaderModule
     private let pipeline: WGPURenderPipeline
     private var linePipeline: WGPURenderPipeline?
@@ -160,6 +161,16 @@ public final class WGPURenderer: XTextureRenderer {
         var texture: WGPUTexture
         var view: WGPUTextureView
         var bindGroup: WGPUBindGroup
+        /// Set for a texture a worker drew: it, and its view, belong to that object, which this keeps alive.
+        var external: WGPUSharedTexture?
+
+        func release() {
+            wgpuBindGroupRelease(bindGroup)
+            if external == nil {
+                wgpuTextureViewRelease(view)
+                wgpuTextureRelease(texture)
+            }
+        }
     }
     private var textures: [UInt32: TextureRecord] = [:]
 
@@ -278,14 +289,13 @@ public final class WGPURenderer: XTextureRenderer {
         self.queue = queue
         self.shader = shader
         self.pipeline = pipeline
+        self.sharedContextStorage = WGPUSharedContext(device: device, queue: queue)
+        if surface != nil { WGPUSharedContext.publish(sharedContextStorage) }
     }
 
     deinit {
-        for record in textures.values {
-            wgpuBindGroupRelease(record.bindGroup)
-            wgpuTextureViewRelease(record.view)
-            wgpuTextureRelease(record.texture)
-        }
+        for record in textures.values { record.release() }
+        WGPUSharedContext.retire(sharedContextStorage)
         if let spriteVertexBuffer { wgpuBufferRelease(spriteVertexBuffer) }
         if let fontVertexBuffer { wgpuBufferRelease(fontVertexBuffer) }
         for record in laserPreviewRecords {
@@ -548,11 +558,7 @@ public final class WGPURenderer: XTextureRenderer {
             wgpuTextureViewRelease(view); wgpuTextureRelease(texture); return
         }
 
-        if let old = textures[id.rawValue] {
-            wgpuBindGroupRelease(old.bindGroup)
-            wgpuTextureViewRelease(old.view)
-            wgpuTextureRelease(old.texture)
-        }
+        textures[id.rawValue]?.release()
         textures[id.rawValue] = TextureRecord(texture: texture, view: view, bindGroup: bindGroup)
 
         // `wgpuQueueWriteTexture` only stages the bytes; they stay resident until
@@ -584,9 +590,28 @@ public final class WGPURenderer: XTextureRenderer {
 
     public func removeTexture(_ id: TextureID) {
         guard let record = textures.removeValue(forKey: id.rawValue) else { return }
-        wgpuBindGroupRelease(record.bindGroup)
-        wgpuTextureViewRelease(record.view)
-        wgpuTextureRelease(record.texture)
+        record.release()
+    }
+
+    /// Names a worker's texture (`WGPUSharedTexture`) `id`: a bind group is made for it and the sprite path draws it; the pixels
+    /// are not copied.
+    func adoptShared(_ id: TextureID, _ shared: WGPUSharedTexture) {
+        guard shared.format == WGPUTextureFormat_RGBA8Unorm, ensureSpriteResources() else { return }
+        var entries = [WGPUBindGroupEntry(), WGPUBindGroupEntry()]
+        entries[0].binding = 0
+        entries[0].textureView = shared.view
+        entries[1].binding = 1
+        entries[1].sampler = spriteSampler
+        let bindGroup = entries.withUnsafeBufferPointer { pointer -> WGPUBindGroup? in
+            var descriptor = WGPUBindGroupDescriptor()
+            descriptor.layout = spriteBindGroupLayout
+            descriptor.entryCount = pointer.count
+            descriptor.entries = pointer.baseAddress
+            return wgpuDeviceCreateBindGroup(device, &descriptor)
+        }
+        guard let bindGroup else { return }
+        textures[id.rawValue]?.release()
+        textures[id.rawValue] = TextureRecord(texture: shared.texture, view: shared.view, bindGroup: bindGroup, external: shared)
     }
 
     public func hasTexture(_ id: TextureID) -> Bool { textures[id.rawValue] != nil }
@@ -715,6 +740,42 @@ public final class WGPURenderer: XTextureRenderer {
                 out[dst + x * 4 + 3] = src[x * 4 + 3]
             }
         }
+        return out
+    }
+
+    /// The pixels of a worker's texture (RGBA8, rows from the top), read back and waited for. For tests and tools: a window never
+    /// reads a preview back.
+    public func readPixels(of shared: WGPUSharedTexture) -> [UInt8]? {
+        guard shared.format == WGPUTextureFormat_RGBA8Unorm, shared.context.device == device else { return nil }
+        let width = shared.width, height = shared.height
+        let packedRow = width * 4
+        let paddedRow = (packedRow + 255) / 256 * 256
+        var bufferDescriptor = WGPUBufferDescriptor()
+        bufferDescriptor.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst
+        bufferDescriptor.size = UInt64(paddedRow * height)
+        guard let readback = wgpuDeviceCreateBuffer(device, &bufferDescriptor) else { return nil }
+        defer { wgpuBufferRelease(readback) }
+        guard let encoder = wgpuDeviceCreateCommandEncoder(device, nil) else { return nil }
+        defer { wgpuCommandEncoderRelease(encoder) }
+        var source = WGPUTexelCopyTextureInfo()
+        source.texture = shared.texture
+        source.aspect = WGPUTextureAspect_All
+        var destination = WGPUTexelCopyBufferInfo()
+        destination.buffer = readback
+        destination.layout.bytesPerRow = UInt32(paddedRow)
+        destination.layout.rowsPerImage = UInt32(height)
+        var extent = WGPUExtent3D(width: UInt32(width), height: UInt32(height), depthOrArrayLayers: 1)
+        wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent)
+        guard let commandBuffer = wgpuCommandEncoderFinish(encoder, nil) else { return nil }
+        var submitted: WGPUCommandBuffer? = commandBuffer
+        withUnsafePointer(to: &submitted) { wgpuQueueSubmit(queue, 1, $0) }
+        wgpuCommandBufferRelease(commandBuffer)
+        guard mapSync(readback, size: paddedRow * height),
+              let mapped = wgpuBufferGetConstMappedRange(readback, 0, paddedRow * height) else { return nil }
+        defer { wgpuBufferUnmap(readback) }
+        let bytes = mapped.assumingMemoryBound(to: UInt8.self)
+        var out = [UInt8](repeating: 0, count: packedRow * height)
+        for y in 0..<height { for x in 0..<packedRow { out[y * packedRow + x] = bytes[y * paddedRow + x] } }
         return out
     }
 

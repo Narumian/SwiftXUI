@@ -35,6 +35,21 @@ final class DynamicTextureRegistry: @unchecked Sendable {
         }
     }
 
+    private struct ExternalEntry { var id: TextureID; var texture: any XExternalTexture }
+    private var externals: [String: ExternalEntry] = [:]
+
+    /// The id that names `frame`'s texture; the first time a slot shows a texture (or a new one) it is handed to the renderer.
+    func texture(for frame: GPUTextureFrame) -> TextureID {
+        lock.withLock {
+            let name = "\(frame.key)#\(frame.slot)"
+            if let known = externals[name], known.texture === frame.texture { return known.id }
+            let id = externals[name]?.id ?? { defer { next += 1 }; return TextureID(next) }()
+            externals[name] = ExternalEntry(id: id, texture: frame.texture)
+            pending.append(.adopt(id: id, texture: frame.texture))
+            return id
+        }
+    }
+
     func takePending() -> [XUIFontTextureUpdate] {
         lock.withLock {
             let updates = pending
@@ -48,5 +63,11 @@ extension SceneCanvas: XUI.PixelPreviewSink {
     public func drawPixels(_ frame: PixelFrame, in rect: XUI.Rect) {
         guard let texture = DynamicTextureRegistry.shared.texture(for: frame) else { return }
         builder.sprite(texture, in: rect.render, opacity: 1, layer: layer)
+    }
+}
+
+extension SceneCanvas: XUI.GPUTexturePreviewSink {
+    public func drawGPUTexture(_ frame: GPUTextureFrame, in rect: XUI.Rect) {
+        builder.sprite(DynamicTextureRegistry.shared.texture(for: frame), in: rect.render, opacity: 1, layer: layer)
     }
 }

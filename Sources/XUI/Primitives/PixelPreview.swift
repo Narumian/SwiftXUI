@@ -1,4 +1,5 @@
 import Foundation
+import XRender
 
 /// One finished picture of RGBA pixels (opaque, rows from the top) that a view shows, drawn by something that is not the
 /// interface (a GPU pass in a worker, say).
@@ -30,6 +31,43 @@ public struct PixelPreview: XView, Sendable {
         draw = { rect, context in
             guard let sink = context.canvas as? PixelPreviewSink, let frame = source() else { return }
             sink.drawPixels(frame, in: rect)
+        }
+    }
+
+    public var body: some XView {
+        DrawLayer(draw)
+    }
+}
+
+/// One finished picture that is already a texture on the renderer's GPU: a worker drew it there and nothing was copied. A
+/// worker that draws every frame takes turns over a few textures (`slot`), and a new one is named here only once it is complete.
+public struct GPUTextureFrame: Sendable {
+    /// Names the place that shows it: a canvas keeps one texture id for each key and slot.
+    public var key: String
+    public var slot: Int
+    public var width: Int
+    public var height: Int
+    public var texture: any XExternalTexture
+
+    public init(key: String, slot: Int, width: Int, height: Int, texture: any XExternalTexture) {
+        self.key = key; self.slot = slot; self.width = width; self.height = height; self.texture = texture
+    }
+}
+
+/// What a canvas that can show a `GPUTextureFrame` offers.
+public protocol GPUTexturePreviewSink: AnyObject {
+    func drawGPUTexture(_ frame: GPUTextureFrame, in rect: Rect)
+}
+
+/// Shows the newest picture of a worker that renders on the GPU, read each time the view paints. Like `PixelPreview`, but the
+/// picture never passes through the CPU: the view only names the texture, and the UI thread does no more than that.
+public struct GPUTexturePreview: XView, Sendable {
+    private let draw: @Sendable (Rect, RenderContext) -> Void
+
+    public init(source: @escaping @Sendable () -> GPUTextureFrame?) {
+        draw = { rect, context in
+            guard let sink = context.canvas as? GPUTexturePreviewSink, let frame = source() else { return }
+            sink.drawGPUTexture(frame, in: rect)
         }
     }
 

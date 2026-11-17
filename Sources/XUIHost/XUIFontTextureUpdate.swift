@@ -4,6 +4,7 @@ import XRender
 public enum XUIFontTextureUpdate: Sendable {
     case create(id: TextureID, rgba: [UInt8], width: Int, height: Int)
     case update(id: TextureID, rgba: [UInt8], y: Int, width: Int, height: Int)
+    case adopt(id: TextureID, texture: any XExternalTexture)
 
     public func apply(to renderer: any XTextureRenderer) {
         switch self {
@@ -11,6 +12,8 @@ public enum XUIFontTextureUpdate: Sendable {
             renderer.registerTexture(id, rgba: rgba, width: width, height: height)
         case let .update(id, rgba, y, width, height):
             renderer.updateTexture(id, rgba: rgba, y: y, width: width, height: height)
+        case let .adopt(id, texture):
+            renderer.adoptExternalTexture(id, texture)
         }
     }
 }

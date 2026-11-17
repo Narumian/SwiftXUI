@@ -11,7 +11,7 @@ import os
 /// Route a renderer diagnostic to wherever this platform can surface it:
 /// `os_log` (visible via `log stream`/Console) on Apple, stderr elsewhere.
 @inline(__always)
-func rendererLog(_ message: String) {
+package func rendererLog(_ message: String) {
     #if canImport(os)
     os_log("%{public}s", log: OSLog(subsystem: "XRender.WGPU", category: "wgpu"), type: .default, message)
     #elseif canImport(Darwin)
@@ -29,7 +29,7 @@ func rendererLog(_ message: String) {
 /// Swift String を、クロージャ実行中だけ有効な `WGPUStringView` として渡す。
 /// wgpu-native は create 系呼び出し中に内容をコピーするので、この寿命で足りる。
 @inline(__always)
-func withWGPUString<R>(_ string: String, _ body: (WGPUStringView) -> R) -> R {
+package func withWGPUString<R>(_ string: String, _ body: (WGPUStringView) -> R) -> R {
     var s = string
     return s.withUTF8 { buf in
         body(WGPUStringView(data: buf.baseAddress.map { UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self) },
@@ -42,7 +42,7 @@ func withWGPUString<R>(_ string: String, _ body: (WGPUStringView) -> R) -> R {
 /// 値型のチェーン拡張構造体(先頭フィールドが `WGPUChainedStruct chain`)を
 /// 親記述子の `nextInChain` に差し込んでクロージャを実行する。
 @inline(__always)
-func withChained<C, R>(_ chained: inout C, _ body: (UnsafeMutablePointer<WGPUChainedStruct>) -> R) -> R {
+package func withChained<C, R>(_ chained: inout C, _ body: (UnsafeMutablePointer<WGPUChainedStruct>) -> R) -> R {
     withUnsafeMutablePointer(to: &chained) { ptr in
         body(UnsafeMutableRawPointer(ptr).assumingMemoryBound(to: WGPUChainedStruct.self))
     }
@@ -52,7 +52,7 @@ func withChained<C, R>(_ chained: inout C, _ body: (UnsafeMutablePointer<WGPUCha
 
 /// wgpu-native の内部ログ(バリデーションエラー含む)を stderr へ。once。
 /// これが無いと `wgpuCommandEncoderFinish` が nil を返す理由が全く見えない。
-func installWGPULoggingOnce() {
+package func installWGPULoggingOnce() {
     struct Once { static let run: Void = {
         wgpuSetLogLevel(WGPULogLevel_Warn)
         wgpuSetLogCallback({ level, message, _ in
