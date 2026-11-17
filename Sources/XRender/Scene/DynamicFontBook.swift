@@ -150,14 +150,39 @@ public final class DynamicFontBook: @unchecked Sendable {
         return page
     }
 
+    /// Which face of a role draws a character (0 is the primary, then the fallbacks; -1 none). A string is prepared every
+    /// frame, and asking every face's cmap each time cost more than everything else in the book, so the answer is kept.
+    private struct CoverageKey: Hashable { let role: FontRole; let scalar: Unicode.Scalar }
+    private var coverage: [CoverageKey: Int] = [:]
+
+    /// Strings already prepared in full. A page only ever gains glyphs, so a string that was settled stays settled; the window
+    /// asks for the same few hundred strings every frame, and looking each of their characters up again was most of the cost.
+    /// Strings that keep changing (a clock, a value) would fill it, so it starts again when it grows large.
+    private struct PreparedKey: Hashable { let role: FontRole; let pixelSize: Int; let text: String }
+    private var prepared: Set<PreparedKey> = []
+
     private func ensure<S: StringProtocol>(_ string: S, role: FontRole, pixelSize: Int) {
         guard let primary = fonts[role] else { return }
-        let candidates = [primary] + (fallbackFonts[role] ?? [])
+        let preparedKey = PreparedKey(role: role, pixelSize: pixelSize, text: String(string))
+        if prepared.contains(preparedKey) { return }
+        if prepared.count > 4096 { prepared.removeAll(keepingCapacity: true) }
+        defer { prepared.insert(preparedKey) }
+        let fallbacks = fallbackFonts[role] ?? []
 
         for character in string {
-            guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first,
-                  let index = candidates.firstIndex(where: { $0.glyphIndex(for: scalar) != nil }) else { continue }
-            let font = candidates[index]
+            guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first else { continue }
+            let coverageKey = CoverageKey(role: role, scalar: scalar)
+            let index: Int
+            if let known = coverage[coverageKey] {
+                index = known
+            } else {
+                if primary.glyphIndex(for: scalar) != nil { index = 0 }
+                else if let found = fallbacks.firstIndex(where: { $0.glyphIndex(for: scalar) != nil }) { index = found + 1 }
+                else { index = -1 }
+                coverage[coverageKey] = index
+            }
+            guard index >= 0 else { continue }
+            let font = index == 0 ? primary : fallbacks[index - 1]
             let key = SizeKey(role: role, pixelSize: pixelSize, fontIndex: index)
             if pages[key] == nil { _ = makePage(for: key, font: font) }
             if missing[key, default: []].contains(character) { continue }

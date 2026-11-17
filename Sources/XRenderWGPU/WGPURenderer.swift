@@ -23,23 +23,37 @@ fn vs_main(
     @location(6) shapeRange: vec2<u32>,
     @location(7) look: vec4<f32>
 ) -> LaserOut {
-    // A shape of one vertex is a beam: a small cross of four vertices (two lines) centered on it, so it
-    // shows as a dot where a line list would draw nothing.
-    let single = shapeRange.y == 1u;
-    let aIndex = shapeRange.x + select(index / 2u, 0u, single);
-    let bIndex = select(aIndex + 1u, aIndex, single);
+    // A point is drawn as a small cross, so it shows where a line would draw nothing. A shape of one vertex is a point, and so
+    // is a place where the vertices of a shape rest on one position (a held dot, a star the zone's dwell setting holds): a
+    // line of no length. The pairs of a shape take turns, one across and one up, and a shape has a last pair of its own
+    // (both ends on the last vertex) that is drawn when the shape ends on a rest, so two vertices on one point give a cross too.
+    let count = shapeRange.y;
+    let single = count == 1u;
+    let pair = index / 2u;
+    let tail = !single && pair == count - 1u;
+    let aIndex = shapeRange.x + select(pair, 0u, single);
+    let bIndex = select(aIndex + 1u, aIndex, single || tail);
     let a = points[aIndex];
     let b = points[bIndex];
     var out: LaserOut;
-    if (modes[aIndex] == 2u || modes[bIndex] == 2u
+    var hidden = modes[aIndex] == 2u || modes[bIndex] == 2u
         || a.color.a <= 0.0 || b.color.a <= 0.0
         || max(max(a.color.r, a.color.g), a.color.b) <= 0.0
-        || max(max(b.color.r, b.color.g), b.color.b) <= 0.0) {
+        || max(max(b.color.r, b.color.g), b.color.b) <= 0.0;
+    if (tail && !hidden) {
+        // the last pair only shows when the shape ends on a rest: the vertex before the last is on the same point and lit
+        let before = points[aIndex - 1u];
+        hidden = modes[aIndex - 1u] == 2u || before.color.a <= 0.0
+            || max(max(before.color.r, before.color.g), before.color.b) <= 0.0
+            || any(before.position != a.position);
+    }
+    if (hidden) {
         out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         out.color = vec4<f32>(0.0);
         out.viewBounds = viewBounds;
         return out;
     }
+    let point = single || tail || all(a.position == b.position);
     var position = a.position;
     var color = a.color;
     if (!single && (index % 2u) == 1u) { position = b.position; color = b.color; }
@@ -51,11 +65,12 @@ fn vs_main(
     // look.x is the display gamma: a dim drive level is drawn brighter, the way a laser's dim light looks
     let drive = clamp(color.rgb * color.a, vec3<f32>(0.0), vec3<f32>(1.0));
     out.color = vec4<f32>(pow(drive, vec3<f32>(1.0 / max(look.x, 0.05))), color.a);
-    if (single) {
+    if (point) {
         // three pixels to each side, in clip units (the target is viewBounds.z / viewport.z pixels wide)
         let step = vec2<f32>(2.0 * viewport.z / viewBounds.z, 2.0 * viewport.w / viewBounds.w) * 3.0 * out.position.w;
         let sign = select(-1.0, 1.0, (index % 2u) == 1u);
-        if (index < 2u) { out.position.x = out.position.x + sign * step.x; }
+        let across = select((pair % 2u) == 0u, index < 2u, single);
+        if (across) { out.position.x = out.position.x + sign * step.x; }
         else { out.position.y = out.position.y + sign * step.y; }
     }
     out.viewBounds = viewBounds;
@@ -833,8 +848,9 @@ public final class WGPURenderer: XTextureRenderer {
                     let count = shapes[batchStart].range.count
                     var batchEnd = batchStart + 1
                     while batchEnd < shapes.count && shapes[batchEnd].range.count == count { batchEnd += 1 }
-                    // a one-vertex shape draws as a four-vertex cross, longer ones as a line per pair
-                    let vertexCount = count >= 2 ? (count - 1) * 2 : 4
+                    // a one-vertex shape draws as a four-vertex cross, longer ones as a line per pair and a last pair of their own
+                    // (which only shows when the shape ends on a rest, see the shader)
+                    let vertexCount = count >= 2 ? count * 2 : 4
                     wgpuRenderPassEncoderDraw(activePass, UInt32(vertexCount),
                         UInt32(batchEnd - batchStart), 0, UInt32(batchStart))
                     batchStart = batchEnd
