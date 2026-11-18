@@ -37,6 +37,8 @@ struct ShortcutSpec: @unchecked Sendable {
     /// The key focus area the shortcut belongs to; nil: it works wherever the keyboard is aimed.
     let focusID: String?
     let action: @Sendable () -> Void
+    /// What the key going up does; nil: the shortcut acts on the press alone.
+    var release: (@Sendable () -> Void)? = nil
 }
 
 public struct ResolvedShortcut: @unchecked Sendable {
@@ -45,6 +47,8 @@ public struct ResolvedShortcut: @unchecked Sendable {
     public let duringTextEditing: Bool
     public let focusID: String?
     let action: @Sendable () -> Void
+    /// What the key going up does. A shortcut that has one holds while the key is down, so auto-repeats do nothing.
+    var release: (@Sendable () -> Void)? = nil
 }
 
 /// The shortcuts of the frame on screen. A platform shell asks it, from its own thread and before it
@@ -78,6 +82,27 @@ public final class KeyShortcutTable: @unchecked Sendable {
         action()
         return true
     }
+
+    /// Whether a shortcut with a release action is declared for it.
+    public func containsRelease(_ shortcut: KeyboardShortcut, textEditing: Bool = false) -> Bool {
+        let focused = keyFocus.focusedID
+        return lock.withLock { entries.contains { $0.release != nil && applies($0, shortcut, textEditing: textEditing, focused: focused) } }
+    }
+
+    /// The key went up: runs the release action of the shortcut. Returns whether there was one.
+    @discardableResult
+    public func performRelease(_ shortcut: KeyboardShortcut, textEditing: Bool = false) -> Bool {
+        let focused = keyFocus.focusedID
+        guard let release = lock.withLock({ entries.last { $0.release != nil && applies($0, shortcut, textEditing: textEditing, focused: focused) }?.release }) else { return false }
+        release()
+        return true
+    }
+
+    /// Whether the shortcut that takes the key holds while it is down (it has a release action): its auto-repeats do nothing.
+    public func holds(_ shortcut: KeyboardShortcut, textEditing: Bool = false) -> Bool {
+        let focused = keyFocus.focusedID
+        return lock.withLock { entries.last { applies($0, shortcut, textEditing: textEditing, focused: focused) }?.release != nil }
+    }
 }
 
 /// `.keyboardShortcut(_:modifiers:isEnabled:action:)`: a key combination that runs `action` while this view is on
@@ -91,11 +116,12 @@ public struct _KeyboardShortcutModifier<Content: XView>: XView, _PrimitiveXView 
     let duringTextEditing: Bool
     let focusID: String?
     let action: @Sendable () -> Void
+    var release: (@Sendable () -> Void)? = nil
 
     @XUIActor
     func _lower(id: StateIdentity, store: StateStore) async -> [LayoutNode] {
         let node = LayoutNode(layout: PassthroughLayout(), children: await lower(content, id: id.child(type: Content.self), store: store))
-        if isEnabled { node.shortcut = ShortcutSpec(shortcut: shortcut, duringTextEditing: duringTextEditing, focusID: focusID, action: action) }
+        if isEnabled { node.shortcut = ShortcutSpec(shortcut: shortcut, duringTextEditing: duringTextEditing, focusID: focusID, action: action, release: release) }
         return [node]
     }
 }
@@ -115,6 +141,20 @@ public extension XView {
     ) -> _KeyboardShortcutModifier<Self> {
         _KeyboardShortcutModifier(content: self, shortcut: KeyboardShortcut(key, modifiers: modifiers), isEnabled: isEnabled,
                                   duringTextEditing: duringTextEditing, focusID: focusID, action: action)
+    }
+
+    /// A key that is held: `onPress` runs when it goes down, `onRelease` when it comes up (a pad played from the keyboard).
+    /// Its auto-repeats do nothing. The platform shell must report the key going up (`KeyEvent.isRelease`).
+    func keyboardShortcut(
+        _ key: String,
+        modifiers: ShortcutModifiers = [],
+        isEnabled: Bool = true,
+        focusID: String? = nil,
+        onPress: @escaping @Sendable () -> Void,
+        onRelease: @escaping @Sendable () -> Void
+    ) -> _KeyboardShortcutModifier<Self> {
+        _KeyboardShortcutModifier(content: self, shortcut: KeyboardShortcut(key, modifiers: modifiers), isEnabled: isEnabled,
+                                  duringTextEditing: false, focusID: focusID, action: onPress, release: onRelease)
     }
 
     /// The same for a key that carries no text (an arrow, Return, Escape). With `focusID`, it works only while the

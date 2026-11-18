@@ -163,11 +163,14 @@ public struct KeyEvent: Sendable, Equatable {
     public var modifiers: KeyModifiers
     /// An auto-repeat of a held key.
     public var isRepeat: Bool
+    /// The key going up rather than down. Only shortcuts that ask for it (`onRelease`) take it; text never does.
+    public var isRelease: Bool
 
-    public init(_ key: Key, modifiers: KeyModifiers = [], isRepeat: Bool = false) {
+    public init(_ key: Key, modifiers: KeyModifiers = [], isRepeat: Bool = false, isRelease: Bool = false) {
         self.key = key
         self.modifiers = modifiers
         self.isRepeat = isRepeat
+        self.isRelease = isRelease
     }
 }
 

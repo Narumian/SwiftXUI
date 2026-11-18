@@ -226,13 +226,13 @@ public final class RenderContext {
 
     func addShortcut(_ spec: ShortcutSpec) {
         guard acceptsNonPointerInput else { return }
-        shortcuts.append(ResolvedShortcut(shortcut: spec.shortcut, duringTextEditing: spec.duringTextEditing, focusID: spec.focusID, action: spec.action))
+        shortcuts.append(ResolvedShortcut(shortcut: spec.shortcut, duringTextEditing: spec.duringTextEditing, focusID: spec.focusID, action: spec.action, release: spec.release))
     }
 
     /// Paints the learn overlay of `target` over `rect` and lets a tap start learning it and a long press clear it.
     /// Registered after the node's children, so a target inside another one wins.
     func addMIDILearnTarget(_ rect: Rect, _ target: MIDILearnTarget) {
-        guard learnActive, inputSuspendedDepth == 0, let learnStore else { return }
+        guard learnActive, inputSuspendedDepth == 0, let learnStore, learnStore.accepts(target) else { return }
         MIDILearnOverlay.draw(target, status: target.status(), in: rect, tint: learnStore.tint, context: self)
         tapGestures.append(ResolvedTapGesture(rect: rect, id: "midi-learn.\(target.id)", label: target.label,
                                               action: { learnStore.tap(target) }))

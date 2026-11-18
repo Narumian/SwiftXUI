@@ -44,8 +44,18 @@ public final class MIDILearnStore: @unchecked Sendable {
     private var waiting: MIDILearnTarget?
     private var change: (@Sendable () -> Void)?
     private var accent = XColorValue(0.25, 0.6, 1)
+    private var accepted: (@Sendable (MIDILearnTarget) -> Bool)?
 
     public init() {}
+
+    /// Which targets the mode works on now (nil: all). The others are not drawn and do not take taps, so one store can
+    /// serve two kinds of learning (a MIDI control, or a key) over the same views.
+    public var filter: (@Sendable (MIDILearnTarget) -> Bool)? {
+        get { lock.withLock { accepted } }
+        set { lock.withLock { accepted = newValue } }
+    }
+
+    public func accepts(_ target: MIDILearnTarget) -> Bool { lock.withLock { accepted }?(target) ?? true }
 
     public var isActive: Bool { lock.withLock { active } }
     /// The colour of a bound target's frame.

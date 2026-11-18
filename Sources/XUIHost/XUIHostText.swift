@@ -91,6 +91,7 @@ public extension XUIHost {
     /// Whether the key is taken by the app right now: by the focused text field, or else by a `.keyboardShortcut`.
     /// A shell asks this before dispatching a key asynchronously, so it can leave every other key (⌘Q) to the system.
     func consumes(_ event: KeyEvent) -> Bool {
+        if event.isRelease { return shortcuts.matches(event, textEditing: textFocus.focusedID != nil) }
         if textFocus.focusedID != nil, Self.isTextKey(event) { return true }
         return shortcuts.matches(event, textEditing: textFocus.focusedID != nil)
     }
@@ -102,6 +103,8 @@ public extension XUIHost {
     @XUIActor
     func key(_ event: KeyEvent) -> Bool {
         defer { invalidateLayoutAfterInput() }
+        // A key going up only ever reaches a held shortcut; a text field never sees it.
+        if event.isRelease { return shortcuts.perform(event, textEditing: textFocus.focusedID != nil) }
         guard textFocus.focusedID != nil, let command = TextKeyMap.command(for: event) else {
             return shortcuts.perform(event, textEditing: textFocus.focusedID != nil)
         }
@@ -138,12 +141,16 @@ public extension XUIHost {
 public extension KeyShortcutTable {
     func matches(_ event: KeyEvent, textEditing: Bool = false) -> Bool {
         guard let shortcut = KeyboardShortcut(event) else { return false }
+        if event.isRelease { return containsRelease(shortcut, textEditing: textEditing) }
         return contains(shortcut, textEditing: textEditing)
     }
 
+    /// A press runs the shortcut's action, a release its release action; the auto-repeats of a held key do nothing.
     @discardableResult
     func perform(_ event: KeyEvent, textEditing: Bool = false) -> Bool {
         guard let shortcut = KeyboardShortcut(event) else { return false }
+        if event.isRelease { return performRelease(shortcut, textEditing: textEditing) }
+        if event.isRepeat, holds(shortcut, textEditing: textEditing) { return true }
         return perform(shortcut, textEditing: textEditing)
     }
 }
