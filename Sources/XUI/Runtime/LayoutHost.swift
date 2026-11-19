@@ -66,6 +66,7 @@ public struct LayoutHost {
             }
 
             let renderContext = RenderContext(canvas: surface, environment: env)
+            _EnvironmentObjectContext.currentOrEmpty.object(FocusStore.self)?.beginFrame()
             LayoutEngine.render(root, into: renderContext)
             if let sink = surface as? ShaderSink {
                 sink.submit(shaders: renderContext.shaders)

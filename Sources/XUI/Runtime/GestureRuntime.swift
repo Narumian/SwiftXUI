@@ -4,6 +4,7 @@ import Foundation
 public struct ResolvedDragGesture: @unchecked Sendable {
     public let rect: Rect
     public let minimumDistance: Double
+    let axis: Axis?
 
     private let changedAction: (@Sendable (DragGestureValue) -> Void)?
     private let endedAction: (@Sendable (DragGestureValue) -> Void)?
@@ -11,6 +12,7 @@ public struct ResolvedDragGesture: @unchecked Sendable {
     init(rect: Rect, gesture: DragGesture) {
         self.rect = rect
         self.minimumDistance = gesture.minimumDistance
+        self.axis = gesture.axis
         self.changedAction = gesture._changedAction
         self.endedAction = gesture._endedAction
     }
@@ -35,7 +37,8 @@ public struct GestureRuntime: Sendable {
         let pointerID: Int
         let startLocation: Point
         let tap: ResolvedTapGesture?
-        let drag: ResolvedDragGesture?
+        var drag: ResolvedDragGesture?
+        var directionalCandidates: [ResolvedDragGesture]?
         let longPress: ResolvedLongPressGesture?
         let press: ResolvedPressGesture?
         let startTime: Double
@@ -63,6 +66,8 @@ public struct GestureRuntime: Sendable {
             guard activeSequences[input.id] == nil else { return false }
             let tap = render.tapGestures.first(where: { $0.rect.contains(input.position) })
             let drag = render.dragGestures.first(where: { $0.rect.contains(input.position) })
+            let directionalCandidates = drag?.axis == nil ? nil
+                : render.dragGestures.filter { $0.rect.contains(input.position) }
             let longPress = render.longPressGestures.first(where: { $0.rect.contains(input.position) })
             let press = render.pressGestures.first(where: { $0.rect.contains(input.position) })
             guard tap != nil || drag != nil || longPress != nil || press != nil else {
@@ -73,17 +78,18 @@ public struct GestureRuntime: Sendable {
                 startLocation: input.position,
                 tap: tap,
                 drag: drag,
+                directionalCandidates: directionalCandidates,
                 longPress: longPress,
                 press: press,
                 startTime: input.timestamp,
                 tapEligible: true,
-                dragStarted: drag?.minimumDistance == 0
+                dragStarted: drag?.axis == nil && drag?.minimumDistance == 0
             )
             activeSequences[input.id] = active
             press?.performPressed()
             // A drag with no minimum distance begins at touch-down: tell it so right away, with no movement yet,
             // so a press can be shown before the finger moves or lifts.
-            if let drag, drag.minimumDistance == 0 {
+            if let drag, active.dragStarted {
                 drag.performChanged(makeValue(input: input, startLocation: input.position))
             }
             return true
@@ -97,7 +103,17 @@ public struct GestureRuntime: Sendable {
             if distance > tapSlop {
                 active.tapEligible = false
             }
-            if let drag = active.drag, !active.dragStarted, distance >= drag.minimumDistance {
+            if let candidates = active.directionalCandidates, let first = candidates.first,
+               distance >= max(1, first.minimumDistance) {
+                let x = abs(input.position.x - active.startLocation.x)
+                let y = abs(input.position.y - active.startLocation.y)
+                let axis: Axis = x > y ? .horizontal : .vertical
+                active.drag = candidates.first { $0.axis == nil || $0.axis == axis }
+                active.directionalCandidates = nil
+                active.tapEligible = false
+            }
+            if active.directionalCandidates == nil, let drag = active.drag,
+               !active.dragStarted, distance >= drag.minimumDistance {
                 active.dragStarted = true
             }
             activeSequences[input.id] = active

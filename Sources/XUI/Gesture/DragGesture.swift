@@ -60,22 +60,26 @@ public struct DragGesture: Gesture, Sendable {
     public typealias Value = DragGestureValue
 
     public let minimumDistance: Double
+    public let axis: Axis?
 
     private let changedAction: (@Sendable (DragGestureValue) -> Void)?
     private let endedAction: (@Sendable (DragGestureValue) -> Void)?
 
-    public init(minimumDistance: Double = 10) {
+    public init(minimumDistance: Double = 10, axis: Axis? = nil) {
         self.minimumDistance = max(0, minimumDistance)
+        self.axis = axis
         changedAction = nil
         endedAction = nil
     }
 
     private init(
         minimumDistance: Double,
+        axis: Axis?,
         changedAction: (@Sendable (DragGestureValue) -> Void)?,
         endedAction: (@Sendable (DragGestureValue) -> Void)?
     ) {
         self.minimumDistance = minimumDistance
+        self.axis = axis
         self.changedAction = changedAction
         self.endedAction = endedAction
     }
@@ -85,6 +89,7 @@ public struct DragGesture: Gesture, Sendable {
     ) -> Self {
         Self(
             minimumDistance: minimumDistance,
+            axis: axis,
             changedAction: action,
             endedAction: endedAction
         )
@@ -95,6 +100,7 @@ public struct DragGesture: Gesture, Sendable {
     ) -> Self {
         Self(
             minimumDistance: minimumDistance,
+            axis: axis,
             changedAction: changedAction,
             endedAction: action
         )

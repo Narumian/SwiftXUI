@@ -13,6 +13,30 @@ private func renderGestureView(_ view: some XView) async -> RenderResult {
     await LayoutHost(canvas: gestureCanvas).render(view, into: RecordingCanvas())
 }
 
+@Test @XUIActor func directionalDragChoosesTheParentForVerticalMovement() async {
+    let horizontal = SendableDragRecorder()
+    let scroll = SendableDragRecorder()
+    let view = Color.black.frame(width: 100, height: 100)
+        .gesture(DragGesture(minimumDistance: 4, axis: .horizontal).onChanged { horizontal.changed.append($0) })
+        .gesture(DragGesture(minimumDistance: 28).onChanged { scroll.changed.append($0) })
+    let frame = await renderGestureView(view)
+    let target = frame.dragGestures[0].rect
+    let start = Point(x: target.midX, y: target.midY)
+    var gestures = GestureRuntime()
+    _ = gestures.handle(.init(phase: .began, position: start), in: frame)
+    _ = gestures.handle(.init(phase: .moved, position: Point(x: start.x, y: start.y + 8)), in: frame)
+    _ = gestures.handle(.init(phase: .moved, position: Point(x: start.x + 38, y: start.y + 30)), in: frame)
+    _ = gestures.handle(.init(phase: .ended, position: start), in: frame)
+    #expect(horizontal.changed.isEmpty)
+    #expect(scroll.changed.count == 1)
+
+    _ = gestures.handle(.init(phase: .began, position: start), in: frame)
+    _ = gestures.handle(.init(phase: .moved, position: Point(x: start.x + 12, y: start.y)), in: frame)
+    _ = gestures.handle(.init(phase: .ended, position: start), in: frame)
+    #expect(horizontal.changed.count == 1)
+    #expect(scroll.changed.count == 1)
+}
+
 @Test @XUIActor func dragGestureWaitsForMinimumDistanceAndEmitsTranslation() async {
     let recorder = SendableDragRecorder()
     let view = Color.black

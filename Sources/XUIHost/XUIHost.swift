@@ -235,7 +235,7 @@ public final class XUIHost: @unchecked Sendable {
                 controls: frame.layout.controls
             )
             guard let next, next != focusStore.selectedID else { return false }
-            focusStore.selectedID = next
+            focusStore.selectAndReveal(next)
             return true
 
         case .confirm:

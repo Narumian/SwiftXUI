@@ -123,8 +123,8 @@ final class LayoutNode {
     var shader: AnyShader?
     /// Render-only clipping scoped to this node's resolved frame.
     var clipsToBounds = false
-    /// A scrolling viewport exported for focus-driven auto-scrolling.
-    var scrollViewportID: String?
+    /// Updates this viewport's stored offset after directional focus navigation.
+    var scrollFocusOffset: (@Sendable (Double) -> Void)?
     /// Content that can only be built once the node's resolved frame is known
     /// (`GeometryReader`). The engine runs this during `place`.
     var lazyChildren: (@XUIActor (Rect, LayoutContext) async -> [LayoutNode])?

@@ -57,9 +57,6 @@ enum LayoutEngine {
         if let toolTip = node.toolTip {
             context.addToolTip(node.frame, message: toolTip)
         }
-        if let scrollViewportID = node.scrollViewportID {
-            context.addScrollViewport(id: scrollViewportID, rect: node.frame)
-        }
         if let action = node.tapGesture, !node.tapGestureAfterChildren {
             context.addTapGesture(node.frame, id: node.tapGestureID, label: node.tapGestureLabel, action: action)
         }
@@ -80,9 +77,14 @@ enum LayoutEngine {
             if drawStart != 0 { XViewProfiler.record("draw", type: String(reflecting: type(of: node.layout)), startedAt: drawStart) }
         }
         if node.floorsLiftedInput { context.inputFloors.append(context.inputMark()) }
+        let focusViewport = node.scrollFocusOffset.flatMap { setOffset in
+            node.children.first.map { FocusViewport(rect: node.frame, content: $0.frame, setOffset: setOffset) }
+        }
+        if let focusViewport { context.focusViewports.append(focusViewport) }
         for child in node.children {
             render(child, into: context)
         }
+        if focusViewport != nil { context.focusViewports.removeLast() }
         if node.floorsLiftedInput { context.inputFloors.removeLast() }
         if let target = node.midiLearn { context.addMIDILearnTarget(node.frame, target) }
         // Inner controls must receive a drag before an enclosing scroll view.

@@ -134,6 +134,7 @@ public final class RenderContext {
     public private(set) var anchors = AnchorMap()
     var inputSuspendedDepth = 0
     var focusScopeStack: [FocusScopeID] = []
+    var focusViewports: [FocusViewport] = []
     private var drawingOriginStack: [Point] = []
 
     /// Learn mode as it stood when this render began, and how many `.midiLearnPassthrough` views enclose the
@@ -170,13 +171,7 @@ public final class RenderContext {
         controls.append(ResolvedControl(control: scoped, rect: rect))
         _EnvironmentObjectContext.currentOrEmpty
             .object(FocusStore.self)?
-            .recordControl(scoped, rect: rect)
-    }
-
-    func addScrollViewport(id: String, rect: Rect) {
-        _EnvironmentObjectContext.currentOrEmpty
-            .object(FocusStore.self)?
-            .recordScrollView(id: id, rect: rect)
+            .recordControl(scoped, rect: rect, viewports: focusViewports)
     }
 
     func addTapGesture(_ rect: Rect, id: String?, label: String?, action: @escaping () -> Void) {
@@ -189,7 +184,8 @@ public final class RenderContext {
         toolTips.append(ResolvedToolTip(rect: rect, message: message))
     }
 
-    package func addDragGesture(_ rect: Rect, gesture: DragGesture) {
+    /// Registers a drag target resolved while a DrawLayer paints.
+    public func addDragGesture(_ rect: Rect, gesture: DragGesture) {
         guard acceptsInput else { return }
         dragGestures.append(ResolvedDragGesture(rect: rect, gesture: gesture))
     }

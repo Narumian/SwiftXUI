@@ -19,27 +19,29 @@ public struct ScrollView<Content: XView>: XView {
     }
 }
 
-@Stateful
-private struct _ScrollViewState<Content: XView>: XView {
+private struct _ScrollViewState<Content: XView>: XView, _Stateful {
     let id: String
     let content: Content
-    @XState private var offset: Double = 0
-    @XState private var lastTranslation: Double = 0
+    private var offset: StateStore.Box<Double>?
+    private var lastTranslation: StateStore.Box<Double>?
 
     init(id: String, content: Content) {
         self.id = id
         self.content = content
     }
 
+    mutating func _installState(id identity: StateIdentity, store: StateStore) {
+        let scroll = identity.child(name: id)
+        offset = store._xstateBox(id: scroll, name: "offset") { 0 }
+        lastTranslation = store._xstateBox(id: scroll, name: "lastTranslation") { 0 }
+    }
+
     var body: some XView {
-        let offsetBox = _offset
-        let translationBox = _lastTranslation
-        let focusStore = _EnvironmentObjectContext.currentOrEmpty.object(FocusStore.self)
-        let adjustedOffset = focusStore?.offsetToRevealSelected(in: id, current: offset) ?? offset
+        let offsetBox = offset
+        let translationBox = lastTranslation
         _ScrollViewPrimitive(
-            id: id,
             content: content,
-            offset: adjustedOffset,
+            offset: offsetBox?.value ?? 0,
             dragChanged: { translation in
                 guard let offsetBox, let translationBox else { return }
                 let delta = translation - translationBox.value
@@ -63,7 +65,6 @@ private struct _ScrollViewState<Content: XView>: XView {
 private struct _ScrollViewPrimitive<Content: XView>: XView, _PrimitiveXView {
     typealias Body = Never
 
-    let id: String
     let content: Content
     let offset: Double
     let dragChanged: @Sendable (Double) -> Void
@@ -82,7 +83,7 @@ private struct _ScrollViewPrimitive<Content: XView>: XView, _PrimitiveXView {
             children: await lower(content, id: stateID, store: store)
         )
         node.clipsToBounds = true
-        node.scrollViewportID = self.id
+        node.scrollFocusOffset = normalizeOffset
         node.dragGesture = DragGesture(minimumDistance: 28)
             .onChanged { value in dragChanged(value.translation.y) }
             .onEnded { _ in dragEnded() }
