@@ -29,6 +29,10 @@ public struct XIcon: XView {
         case chevronUp
         /// A chevron pointing down.
         case chevronDown
+        /// A chevron pointing left, for going back a page.
+        case chevronLeft
+        /// A chevron pointing right, for going on a page.
+        case chevronRight
     }
 
     public var kind: Kind
@@ -83,6 +87,10 @@ public struct XIcon: XView {
                 XIcon.stroke(canvas, [XIcon.point(in: rect, 0.12, 0.68), XIcon.point(in: rect, 0.5, 0.3), XIcon.point(in: rect, 0.88, 0.68)], color, lineWidth)
             case .chevronDown:
                 XIcon.stroke(canvas, [XIcon.point(in: rect, 0.12, 0.32), XIcon.point(in: rect, 0.5, 0.7), XIcon.point(in: rect, 0.88, 0.32)], color, lineWidth)
+            case .chevronLeft:
+                XIcon.stroke(canvas, [XIcon.point(in: rect, 0.68, 0.12), XIcon.point(in: rect, 0.3, 0.5), XIcon.point(in: rect, 0.68, 0.88)], color, lineWidth)
+            case .chevronRight:
+                XIcon.stroke(canvas, [XIcon.point(in: rect, 0.32, 0.12), XIcon.point(in: rect, 0.7, 0.5), XIcon.point(in: rect, 0.32, 0.88)], color, lineWidth)
             }
         }
     }
