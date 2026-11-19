@@ -33,6 +33,8 @@ public struct XIcon: XView {
         case chevronLeft
         /// A chevron pointing right, for going on a page.
         case chevronRight
+        /// A lightning bolt, for something that flashes.
+        case bolt
     }
 
     public var kind: Kind
@@ -60,6 +62,10 @@ public struct XIcon: XView {
                 XIcon.drawTurningArrow(canvas, in: rect, mirrored: false, sweep: 280, color, lineWidth)
             case .play:
                 XIcon.fill(canvas, in: rect, [(0.22, 0.1), (0.9, 0.5), (0.22, 0.9)], color)
+            case .bolt:
+                // Two triangles that overlap in the middle: each is convex, so any fill draws them alike.
+                XIcon.fill(canvas, in: rect, [(0.66, 0.04), (0.16, 0.6), (0.56, 0.6)], color)
+                XIcon.fill(canvas, in: rect, [(0.44, 0.4), (0.84, 0.4), (0.34, 0.96)], color)
             case .stop:
                 XIcon.fill(canvas, in: rect, [(0.15, 0.15), (0.85, 0.15), (0.85, 0.85), (0.15, 0.85)], color)
             case .settings:
