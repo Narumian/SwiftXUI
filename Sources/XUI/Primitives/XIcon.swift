@@ -35,6 +35,8 @@ public struct XIcon: XView {
         case chevronRight
         /// A lightning bolt, for something that flashes.
         case bolt
+        /// A padlock: a filled body under an arched shackle, for something locked.
+        case lock
     }
 
     public var kind: Kind
@@ -62,6 +64,13 @@ public struct XIcon: XView {
                 XIcon.drawTurningArrow(canvas, in: rect, mirrored: false, sweep: 280, color, lineWidth)
             case .play:
                 XIcon.fill(canvas, in: rect, [(0.22, 0.1), (0.9, 0.5), (0.22, 0.9)], color)
+            case .lock:
+                let shackle = (0...12).map { step -> Point in
+                    let angle = Double.pi * Double(step) / 12
+                    return XIcon.point(in: rect, 0.5 - 0.22 * cos(angle), 0.44 - 0.3 * sin(angle))
+                }
+                XIcon.stroke(canvas, [XIcon.point(in: rect, 0.28, 0.5)] + shackle + [XIcon.point(in: rect, 0.72, 0.5)], color, lineWidth)
+                XIcon.fill(canvas, in: rect, [(0.16, 0.46), (0.84, 0.46), (0.84, 0.94), (0.16, 0.94)], color)
             case .bolt:
                 // Two triangles that overlap in the middle: each is convex, so any fill draws them alike.
                 XIcon.fill(canvas, in: rect, [(0.66, 0.04), (0.16, 0.6), (0.56, 0.6)], color)
