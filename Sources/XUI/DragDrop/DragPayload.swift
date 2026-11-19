@@ -83,6 +83,8 @@ struct DropTargetSpec: @unchecked Sendable {
 /// What `.contextMenu` registers for a view.
 struct ContextMenuSpec: @unchecked Sendable {
     let items: @Sendable () -> [ContextMenuItem]
+    /// A pop-up menu: a plain click or tap opens it too, under the view.
+    var opensOnTap = false
 }
 
 public struct ResolvedDragSource: @unchecked Sendable {

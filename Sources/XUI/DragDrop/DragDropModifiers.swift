@@ -55,11 +55,12 @@ public struct _ContextMenuModifier<Content: XView>: XView, _PrimitiveXView {
     public typealias Body = Never
     let content: Content
     let items: @Sendable () -> [ContextMenuItem]
+    var opensOnTap = false
 
     @XUIActor
     func _lower(id: StateIdentity, store: StateStore) async -> [LayoutNode] {
         let node = LayoutNode(layout: PassthroughLayout(), children: await lower(content, id: id, store: store))
-        node.contextMenu = ContextMenuSpec(items: items)
+        node.contextMenu = ContextMenuSpec(items: items, opensOnTap: opensOnTap)
         return [node]
     }
 }
@@ -113,5 +114,11 @@ public extension XView {
     /// The items are built when it opens.
     func contextMenu(_ items: @escaping @Sendable () -> [ContextMenuItem]) -> _ContextMenuModifier<Self> {
         _ContextMenuModifier(content: self, items: items)
+    }
+
+    /// A pop-up menu for this view, as a menu button has: a click or tap opens it under the view (and a secondary click
+    /// or long press, as for `contextMenu`). The items are built when it opens.
+    func popUpMenu(_ items: @escaping @Sendable () -> [ContextMenuItem]) -> _ContextMenuModifier<Self> {
+        _ContextMenuModifier(content: self, items: items, opensOnTap: true)
     }
 }

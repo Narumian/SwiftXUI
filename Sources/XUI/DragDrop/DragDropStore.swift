@@ -182,7 +182,15 @@ public final class DragDropStore: @unchecked Sendable {
                 }
                 phase = distance > slop ? .idle : .pressing(p)
                 return false
-            case .ended, .cancelled:
+            case .ended:
+                phase = .idle
+                // A pop-up menu opens on a plain click, under its view.
+                if let menu = p.menu, menu.spec.opensOnTap, p.source == nil {
+                    open(menu, at: Point(x: menu.rect.minX, y: menu.rect.maxY))
+                    return true
+                }
+                return false
+            case .cancelled:
                 phase = .idle
                 return false
             case .began:

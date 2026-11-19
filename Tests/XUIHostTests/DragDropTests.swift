@@ -248,3 +248,30 @@ func holdingALiftedViewNearTheEdgeScrollsTheList() async {
     #expect(firstCell() < stopped)
     send(.ended, 5)
 }
+
+@Test @XUIActor
+func aClickOnAPopUpMenuOpensItUnderTheViewAndAnItemRuns() async throws {
+    let host = XUIHost(size: screen)
+    let log = Log()
+    func render(_ time: Double) async -> XUIFrame {
+        await host.render(DragDropArea {
+            Color.gray.frame(width: .pt(40), height: .pt(20))
+                .popUpMenu { [ContextMenuItem("One Row") { log.add("one") }, ContextMenuItem("Hide") { log.add("hide") }] }
+                .padding(10).frame(width: .fraction(1), height: .fraction(1), alignment: .topLeading)
+        }, time: time)
+    }
+    var frame = await render(0.02)
+    let click = RenderPoint(x: 30, y: 20)
+    _ = host.pointer(PointerEvent(phase: .began, position: click, timestamp: 0.02), in: frame)
+    _ = host.pointer(PointerEvent(phase: .ended, position: click, timestamp: 0.05), in: frame)
+    #expect(host.dragDrop.isMenuOpen, "a plain click opens it, with no hold")
+    frame = await render(0.1)
+    frame = await render(0.5)
+    let hide = try #require(frame.layout.tapGestures.first { $0.id == "context-menu.1" })
+    #expect(hide.rect.minY >= 30, "under the view")
+    let point = RenderPoint(x: Float(hide.rect.midX), y: Float(hide.rect.midY))
+    _ = host.pointer(PointerEvent(phase: .began, position: point, timestamp: 0.6), in: frame)
+    _ = host.pointer(PointerEvent(phase: .ended, position: point, timestamp: 0.62), in: frame)
+    #expect(log.all == ["hide"])
+    #expect(!host.dragDrop.isMenuOpen)
+}
