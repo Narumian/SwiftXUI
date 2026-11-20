@@ -7,7 +7,6 @@ import PackageDescription
 let package = Package(
     name: "SwiftX",
     products: [
-        .library(name: "CWGPU", targets: ["CWGPU"]),
         .library(name: "X", targets: ["X"]),
         .library(name: "XShader", targets: ["XShader"]),
         .library(name: "XRender", targets: ["XRender"]),
@@ -27,12 +26,10 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "603.0.0-latest"),
+        // wgpu-native (CWGPU) and the shared device/queue handle live in WGPUKit, so the GPU foundation does not depend on XUI.
+        .package(path: "../WGPUKit"),
     ],
     targets: [
-        .binaryTarget(
-            name: "CWGPU",
-            path: "Vendor/CWGPU.xcframework"
-        ),
         .macro(
             name: "XUIMacros",
             dependencies: [
@@ -64,7 +61,8 @@ let package = Package(
             dependencies: [
                 "XRender",
                 "XShader",
-                "CWGPU",
+                .product(name: "CWGPU", package: "WGPUKit"),
+                .product(name: "WGPUKit", package: "WGPUKit"),
             ],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
@@ -76,7 +74,7 @@ let package = Package(
         ),
         .target(
             name: "XRenderApple",
-            dependencies: ["CWGPU"],
+            dependencies: [.product(name: "CWGPU", package: "WGPUKit")],
             path: "Sources/XRenderApple",
             publicHeadersPath: "include",
             linkerSettings: [

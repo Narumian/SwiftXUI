@@ -1,41 +1,6 @@
 import Foundation
-import CWGPU
+import WGPUKit
 import XRender
-
-/// The GPU a renderer draws with, for others to draw on too (a worker thread that renders a preview). wgpu's device and queue
-/// are thread-safe, and everything submitted to one queue runs in the order it was submitted, so a worker that submits a picture
-/// and only then names its texture to the UI thread can be sure that the frame which draws it sees the finished picture. Nothing
-/// waits and nothing is copied through the CPU.
-public final class WGPUSharedContext: @unchecked Sendable {
-    package let device: WGPUDevice
-    package let queue: WGPUQueue
-
-    init(device: WGPUDevice, queue: WGPUQueue) {
-        wgpuDeviceAddRef(device)
-        wgpuQueueAddRef(queue)
-        self.device = device
-        self.queue = queue
-    }
-
-    deinit {
-        wgpuQueueRelease(queue)
-        wgpuDeviceRelease(device)
-    }
-
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var window: WGPUSharedContext?
-
-    /// The context of the window's renderer (the first one with a surface), or nil before it exists.
-    public static var current: WGPUSharedContext? { lock.withLock { window } }
-
-    static func publish(_ context: WGPUSharedContext) {
-        lock.withLock { if window == nil { window = context } }
-    }
-
-    static func retire(_ context: WGPUSharedContext) {
-        lock.withLock { if window === context { window = nil } }
-    }
-}
 
 /// A texture on a `WGPUSharedContext`'s device that a worker renders into and the window's renderer then draws as a sprite.
 public final class WGPUSharedTexture: XExternalTexture, @unchecked Sendable {

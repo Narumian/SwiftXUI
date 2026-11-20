@@ -1,3 +1,4 @@
+import WGPUKit
 import CWGPU
 import XRender
 import XShader

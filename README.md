@@ -14,13 +14,13 @@ Renderer-neutral shaders, scene compilation, and an `XView` UI layer (SwiftUI-sh
 
 ## Setup
 
-`XRenderWGPU` links against a local **wgpu-native** binary that is not checked into git.
+`XRenderWGPU` links against **wgpu-native**, which lives in the sibling package `../WGPUKit` (`CWGPU` plus the shared device/queue handle `WGPUSharedContext`). The binary is not checked into git.
 
 ```bash
-bash Scripts/fetch-wgpu.sh
+bash Scripts/fetch-wgpu.sh   # forwards to ../WGPUKit/Scripts/fetch-wgpu.sh
 ```
 
-This creates `Vendor/CWGPU.xcframework` (iOS device, iOS simulator, macOS arm64).
+This creates `../WGPUKit/Vendor/CWGPU.xcframework` (iOS device, iOS simulator, macOS arm64).
 
 ## Build and test
 
@@ -45,7 +45,7 @@ swift test
 ## Third-party dependencies
 
 - [swift-syntax](https://github.com/swiftlang/swift-syntax) (Apache-2.0) — resolved via Swift Package Manager
-- [wgpu-native](https://github.com/gfx-rs/wgpu-native) — downloaded by `Scripts/fetch-wgpu.sh`; follow that project’s license if you redistribute the xcframework
+- [wgpu-native](https://github.com/gfx-rs/wgpu-native) — downloaded by `WGPUKit/Scripts/fetch-wgpu.sh`; follow that project’s license if you redistribute the xcframework
 
 ## License
 

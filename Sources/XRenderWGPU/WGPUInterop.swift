@@ -24,30 +24,6 @@ package func rendererLog(_ message: String) {
 // wgpu-native(v29 系, WGPUStringView / *CallbackInfo スタイル)を Swift から
 // 呼ぶための最小ヘルパ群。スパイク用。
 
-// MARK: - 文字列
-
-/// Swift String を、クロージャ実行中だけ有効な `WGPUStringView` として渡す。
-/// wgpu-native は create 系呼び出し中に内容をコピーするので、この寿命で足りる。
-@inline(__always)
-package func withWGPUString<R>(_ string: String, _ body: (WGPUStringView) -> R) -> R {
-    var s = string
-    return s.withUTF8 { buf in
-        body(WGPUStringView(data: buf.baseAddress.map { UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self) },
-                            length: buf.count))
-    }
-}
-
-// MARK: - チェーン構造体
-
-/// 値型のチェーン拡張構造体(先頭フィールドが `WGPUChainedStruct chain`)を
-/// 親記述子の `nextInChain` に差し込んでクロージャを実行する。
-@inline(__always)
-package func withChained<C, R>(_ chained: inout C, _ body: (UnsafeMutablePointer<WGPUChainedStruct>) -> R) -> R {
-    withUnsafeMutablePointer(to: &chained) { ptr in
-        body(UnsafeMutableRawPointer(ptr).assumingMemoryBound(to: WGPUChainedStruct.self))
-    }
-}
-
 // MARK: - ログ
 
 /// wgpu-native の内部ログ(バリデーションエラー含む)を stderr へ。once。
