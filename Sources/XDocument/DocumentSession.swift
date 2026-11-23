@@ -52,6 +52,14 @@ public enum DocumentSessionError: Error, Equatable, Sendable, LocalizedError {
     }
 }
 
+/// What a conflicting save found: the storage's contents now (`nil` when unreadable or missing), what the
+/// session had last saved or read, and what the save wrote over it.
+public struct DocumentExternalChange: Sendable {
+    public let onDisk: Data?
+    public let expected: Data?
+    public let replacement: Data
+}
+
 /// Immutable metadata suitable for presenting commands and save state.
 public struct DocumentStatus: Equatable, Sendable {
     public let isClosed: Bool
@@ -145,6 +153,27 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         return true
     }
 
+    /// Changes the document without an undo step, for what is not an edit but is kept with the document (a choice made
+    /// while performing). The change is made to every state the history can go back or forward to as well, so an undo or a
+    /// redo of another edit never brings the old value back.
+    public func amend(_ change: @Sendable (inout Document) throws -> Void) throws {
+        try requireOpen()
+        guard group == nil else { throw DocumentSessionError.editInProgress }
+        func amended(_ data: Data) throws -> Data {
+            var value = try JSONDecoder().decode(Document.self, from: data)
+            try change(&value)
+            return try Self.encode(value)
+        }
+        let next = try amended(current)
+        guard next != current else { return }
+        current = next
+        currentID = UUID()
+        undoEntries = try undoEntries.map { Entry(name: $0.name, before: try amended($0.before), after: try amended($0.after),
+                                                  beforeID: $0.beforeID, afterID: $0.afterID) }
+        redoEntries = try redoEntries.map { Entry(name: $0.name, before: try amended($0.before), after: try amended($0.after),
+                                                  beforeID: $0.beforeID, afterID: $0.afterID) }
+    }
+
     public func undo() throws {
         try requireOpen()
         guard group == nil else { throw DocumentSessionError.editInProgress }
@@ -172,6 +201,24 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         try storage.write(data, to: location, replacing: savedData)
         savedData = data
         savedID = currentID
+    }
+
+    /// For a host that is the authoritative editor (a live show must never stop on a conflict): the session's
+    /// state replaces whatever is on disk now, and the disk becomes the new comparison baseline. Whatever
+    /// the other writer changed is lost. Returns what was found on disk and what the session expected, so the
+    /// host can record what differed.
+    @discardableResult
+    public func saveOverwritingExternalChanges() throws -> DocumentExternalChange {
+        try requireOpen()
+        guard group == nil else { throw DocumentSessionError.editInProgress }
+        let value = try JSONDecoder().decode(Document.self, from: current)
+        let data = try codec.encode(value)
+        let onDisk = try? storage.read(from: location)
+        let change = DocumentExternalChange(onDisk: onDisk, expected: savedData, replacement: data)
+        try storage.write(data, to: location, replacing: onDisk)
+        savedData = data
+        savedID = currentID
+        return change
     }
 
     /// Closing a dirty session requires an explicit discard decision.
