@@ -15,6 +15,48 @@ struct LaserOut {
     @location(0) color: vec4<f32>,
     @location(1) @interpolate(flat) viewBounds: vec4<f32>,
 };
+fn litAt(i: u32) -> bool {
+    let c = points[i].color;
+    return modes[i] != 2u && c.a > 0.0 && max(max(c.r, c.g), c.b) > 0.0;
+}
+struct Rest {
+    lone: bool,
+    first: u32,
+    last: u32,
+    lit: u32,
+};
+// The run of vertices of a shape (first...last) that sit on the position of vertex i, and whether it stands alone: some vertex
+// of it is lit, and no lit line runs into it or out of it (a line is a pair of lit vertices at two positions).
+fn restAround(i: u32, shapeFirst: u32, shapeLast: u32) -> Rest {
+    let p = points[i].position;
+    var r: Rest;
+    r.lone = false;
+    var s = i;
+    var steps = 0u;
+    loop {
+        if (s == shapeFirst || any(points[s - 1u].position != p)) { break; }
+        steps = steps + 1u;
+        if (steps > 512u) { return r; }
+        s = s - 1u;
+    }
+    var e = i;
+    loop {
+        if (e == shapeLast || any(points[e + 1u].position != p)) { break; }
+        steps = steps + 1u;
+        if (steps > 1024u) { return r; }
+        e = e + 1u;
+    }
+    r.first = s;
+    r.last = e;
+    var found = false;
+    for (var k = s; k <= e; k = k + 1u) {
+        if (litAt(k)) { r.lit = k; found = true; break; }
+    }
+    let lineIn = s > shapeFirst && litAt(s - 1u) && litAt(s);
+    let lineOut = e < shapeLast && litAt(e) && litAt(e + 1u);
+    r.lone = found && e > s && !lineIn && !lineOut;
+    return r;
+}
 @vertex
 fn vs_main(
     @builtin(vertex_index) index: u32,
@@ -24,40 +66,49 @@ fn vs_main(
     @location(6) shapeRange: vec2<u32>,
     @location(7) look: vec4<f32>
 ) -> LaserOut {
-    // A point is drawn as a small cross, so it shows where a line would draw nothing. A shape of one vertex is a point, and so
-    // is a place where the vertices of a shape rest on one position (a held dot, a star the zone's dwell setting holds): a
-    // line of no length. The pairs of a shape take turns, one across and one up, and a shape has a last pair of its own
-    // (both ends on the last vertex) that is drawn when the shape ends on a rest, so two vertices on one point give a cross too.
+    // A point is drawn as a small cross, so it shows where a line would draw nothing: a shape of one vertex, or a run of vertices
+    // resting on one position (a held dot, a star the zone's dwell setting holds) with no lit line running into it or out of it.
+    // A rest inside a line is not a point: a paced line holds each of its vertices once, and a cross on each drew the line as a
+    // white string of beads. The cross of a run is drawn once, by two pairs: the pair that starts the run draws it across, and
+    // the pair that starts at the run's last vertex draws it up (a line out of a lone run is not drawn, so that pair is free; a
+    // shape has a last pair of its own, both ends on the last vertex, for a run that ends the shape).
     let count = shapeRange.y;
+    let shapeFirst = shapeRange.x;
+    let shapeLast = shapeFirst + count - 1u;
     let single = count == 1u;
     let pair = index / 2u;
     let tail = !single && pair == count - 1u;
-    let aIndex = shapeRange.x + select(pair, 0u, single);
+    let aIndex = shapeFirst + select(pair, 0u, single);
     let bIndex = select(aIndex + 1u, aIndex, single || tail);
     let a = points[aIndex];
     let b = points[bIndex];
     var out: LaserOut;
-    var hidden = modes[aIndex] == 2u || modes[bIndex] == 2u
-        || a.color.a <= 0.0 || b.color.a <= 0.0
-        || max(max(a.color.r, a.color.g), a.color.b) <= 0.0
-        || max(max(b.color.r, b.color.g), b.color.b) <= 0.0;
-    if (tail && !hidden) {
-        // the last pair only shows when the shape ends on a rest: the vertex before the last is on the same point and lit
-        let before = points[aIndex - 1u];
-        hidden = modes[aIndex - 1u] == 2u || before.color.a <= 0.0
-            || max(max(before.color.r, before.color.g), before.color.b) <= 0.0
-            || any(before.position != a.position);
-    }
-    if (hidden) {
-        out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
-        out.color = vec4<f32>(0.0);
-        out.viewBounds = viewBounds;
-        return out;
-    }
-    let point = single || tail || all(a.position == b.position);
+    out.viewBounds = viewBounds;
+    var shown = false;
+    var cross = 0u;  // 0 a line, 1 the stroke across, 2 the stroke up
     var position = a.position;
     var color = a.color;
-    if (!single && (index % 2u) == 1u) { position = b.position; color = b.color; }
+    let restsOnBefore = aIndex > shapeFirst && all(points[aIndex - 1u].position == a.position);
+    if (single) {
+        shown = litAt(aIndex);
+        cross = select(2u, 1u, index < 2u);
+    } else if (!tail && any(a.position != b.position)) {
+        shown = litAt(aIndex) && litAt(bIndex);
+        if (shown) {
+            if ((index % 2u) == 1u) { position = b.position; color = b.color; }
+        } else if (restsOnBefore) {
+            let rest = restAround(aIndex, shapeFirst, shapeLast);
+            if (rest.lone) { shown = true; cross = 2u; color = points[rest.lit].color; }
+        }
+    } else if ((!tail && !restsOnBefore) || (tail && restsOnBefore)) {
+        let rest = restAround(aIndex, shapeFirst, shapeLast);
+        if (rest.lone) { shown = true; cross = select(2u, 1u, !tail); color = points[rest.lit].color; }
+    }
+    if (!shown) {
+        out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
+        out.color = vec4<f32>(0.0);
+        return out;
+    }
     let clip = mat4x4<f32>(c0, c1, c2, c3) * position;
     out.position = vec4<f32>(
         clip.x * viewport.z + clip.w * (2.0 * viewport.x + viewport.z - 1.0),
@@ -66,15 +117,13 @@ fn vs_main(
     // look.x is the display gamma: a dim drive level is drawn brighter, the way a laser's dim light looks
     let drive = clamp(color.rgb * color.a, vec3<f32>(0.0), vec3<f32>(1.0));
     out.color = vec4<f32>(pow(drive, vec3<f32>(1.0 / max(look.x, 0.05))), color.a);
-    if (point) {
-        // three pixels to each side, in clip units (the target is viewBounds.z / viewport.z pixels wide)
-        let step = vec2<f32>(2.0 * viewport.z / viewBounds.z, 2.0 * viewport.w / viewBounds.w) * 3.0 * out.position.w;
+    if (cross != 0u) {
+        // two pixels to each side, in clip units (the target is viewBounds.z / viewport.z pixels wide)
+        let step = vec2<f32>(2.0 * viewport.z / viewBounds.z, 2.0 * viewport.w / viewBounds.w) * 2.0 * out.position.w;
         let sign = select(-1.0, 1.0, (index % 2u) == 1u);
-        let across = select((pair % 2u) == 0u, index < 2u, single);
-        if (across) { out.position.x = out.position.x + sign * step.x; }
+        if (cross == 1u) { out.position.x = out.position.x + sign * step.x; }
         else { out.position.y = out.position.y + sign * step.y; }
     }
-    out.viewBounds = viewBounds;
     return out;
 }
 @fragment
