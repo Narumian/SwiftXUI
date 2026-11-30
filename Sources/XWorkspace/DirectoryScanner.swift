@@ -14,6 +14,9 @@ import Musl
 /// many entries at once, where `readdir` + `fstatat` costs a system call per entry. Where that call is not
 /// supported by the file system, and on other platforms, the `readdir` path is used.
 enum DirectoryScanner {
+    /// `ATTR_CMN_OBJTYPE` values: `VREG` and `VDIR` of `enum vtype` (<sys/vnode.h>), which the iOS SDK does not export.
+    private static let regularFileType: UInt32 = 1
+    private static let directoryType: UInt32 = 2
     #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
     static let isAvailable = true
 
@@ -122,7 +125,7 @@ enum DirectoryScanner {
                 cursor += MemoryLayout<attrreference_t>.size
                 let type = cursor.loadUnaligned(as: UInt32.self)
                 cursor += 4
-                guard type == UInt32(VREG.rawValue) || type == UInt32(VDIR.rawValue) else { continue }
+                guard type == Self.regularFileType || type == Self.directoryType else { continue }
                 var modified: Date?
                 if returned.commonattr & attrgroup_t(truncatingIfNeeded: ATTR_CMN_MODTIME) != 0 {
                     let time = cursor.loadUnaligned(as: timespec.self)
@@ -130,11 +133,11 @@ enum DirectoryScanner {
                     modified = Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) / 1e9)
                 }
                 var size: Int64 = 0
-                if type == UInt32(VREG.rawValue), returned.fileattr & attrgroup_t(truncatingIfNeeded: ATTR_FILE_DATALENGTH) != 0 {
+                if type == Self.regularFileType, returned.fileattr & attrgroup_t(truncatingIfNeeded: ATTR_FILE_DATALENGTH) != 0 {
                     size = cursor.loadUnaligned(as: Int64.self)
                 }
                 let name = String(cString: nameStart.assumingMemoryBound(to: CChar.self))
-                result.append(make(name, type == UInt32(VDIR.rawValue), size, modified))
+                result.append(make(name, type == Self.directoryType, size, modified))
             }
         }
     }

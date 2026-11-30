@@ -42,8 +42,9 @@ public final class XUIMCPServer: @unchecked Sendable {
     public typealias Tap = @XUIActor @Sendable (String) async throws -> Bool
     public typealias Pointer = @XUIActor @Sendable (String, Double, Double) async throws -> Bool
     public typealias Capture = @Sendable () async throws -> XUIMCPImage
-    /// Host-supplied text report about app internals that are not visible on screen.
-    public typealias Diagnostics = @Sendable () async -> String
+    /// Host-supplied text report about app internals that are not visible on screen. It gets the call's arguments as text
+    /// (the host's report says which it reads), so a costly part can be asked for only when it is wanted.
+    public typealias Diagnostics = @Sendable (_ arguments: [String: String]) async -> String
     private let diagnostics: Diagnostics?
     private let appTools: [XUIMCPTool]
     private let state: State
@@ -201,7 +202,9 @@ public final class XUIMCPServer: @unchecked Sendable {
                     result = ["content": [["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()]]]
                 case "app_diagnostics":
                     guard let diagnostics else { throw XUIMCPError.invalidRequest("Unknown tool") }
-                    result = ["content": [["type": "text", "text": await diagnostics()]]]
+                    var text: [String: String] = [:]
+                    for (key, value) in args { text[key] = (value as? String) ?? String(describing: value) }
+                    result = ["content": [["type": "text", "text": await diagnostics(text)]]]
                 default:
                     guard let tool = appTools.first(where: { $0.name == name }) else { throw XUIMCPError.invalidRequest("Unknown tool") }
                     var text: [String: String] = [:]
@@ -224,7 +227,9 @@ public final class XUIMCPServer: @unchecked Sendable {
         ["name": "screen_capture", "description": "Capture the rendered XUI surface as PNG", "inputSchema": ["type": "object", "properties": [:]]]
         ]
         if diagnostics != nil {
-            tools.append(["name": "app_diagnostics", "description": "Read the host application's diagnostic report (internal state not shown on screen)", "inputSchema": ["type": "object", "properties": [:]]])
+            tools.append(["name": "app_diagnostics", "description": "Read the host application's diagnostic report (internal state not shown on screen). Cheap by default; the host may read the arguments page / cells to add a costly part on request.", "inputSchema": ["type": "object", "properties": [
+                "page": ["type": "integer", "description": "Add this page's cells (from 0), each evaluated once"],
+                "cells": ["type": "string", "description": "\"all\": add every cell of every page, each evaluated once (slow: grows with the project)"]]]])
         }
         tools.append(contentsOf: appTools.map(\.schema))
         return tools
