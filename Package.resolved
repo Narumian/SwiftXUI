@@ -1,5 +1,5 @@
 {
-  "originHash" : "b4290a422eedc2ade3d3455a96a5020aa88fdc6153b35b449b72cca6c6232323",
+  "originHash" : "a7bffcd26ce6d82ce8f5de9d9f290844e3634ebba768fd4527527b9fa9edea3a",
   "pins" : [
     {
       "identity" : "swift-syntax",
@@ -8,14 +8,6 @@
       "state" : {
         "revision" : "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
         "version" : "603.0.2"
-      }
-    },
-    {
-      "identity" : "xlaser",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Narumian/XLaser.git",
-      "state" : {
-        "revision" : "459da986735964198c551cf1a91d3f7998e30a0f"
       }
     }
   ],

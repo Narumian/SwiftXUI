@@ -11,7 +11,7 @@ import os
 /// Route a renderer diagnostic to wherever this platform can surface it:
 /// `os_log` (visible via `log stream`/Console) on Apple, stderr elsewhere.
 @inline(__always)
-package func rendererLog(_ message: String) {
+public func rendererLog(_ message: String) {
     #if canImport(os)
     os_log("%{public}s", log: OSLog(subsystem: "XRender.WGPU", category: "wgpu"), type: .default, message)
     #elseif canImport(Darwin)

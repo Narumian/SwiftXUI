@@ -7,9 +7,9 @@ public final class WGPUSharedTexture: XExternalTexture, @unchecked Sendable {
     public let width: Int
     public let height: Int
     public let format: WGPUTextureFormat
-    package let context: WGPUSharedContext
-    package let texture: WGPUTexture
-    package let view: WGPUTextureView
+    public let context: WGPUSharedContext
+    public let texture: WGPUTexture
+    public let view: WGPUTextureView
 
     /// A render target that can also be sampled. `format` is what the worker's pass writes (RGBA8 for a finished picture).
     public init?(context: WGPUSharedContext, width: Int, height: Int, format: WGPUTextureFormat = WGPUTextureFormat_RGBA8Unorm) {
