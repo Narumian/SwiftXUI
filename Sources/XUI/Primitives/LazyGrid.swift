@@ -309,6 +309,7 @@ private struct _LazyGridState<Content: XView>: XView {
             reveal: reveal, handledReveal: handledReveal, revealDone: { revealBox?.value = $0 },
             anchorItem: keyChanged ? 0 : (useInitialPosition ? initialPosition?.item ?? anchorItem : anchorItem),
             intra: keyChanged ? 0 : (useInitialPosition ? initialPosition?.intra ?? intra : intra),
+            keyChanged: keyChanged,
             dragChanged: { translation in
                 guard let intraBox, let translationBox else { return }
                 initializedBox?.value = true
@@ -347,6 +348,9 @@ private struct _LazyGridPrimitive<Content: XView>: XView, _PrimitiveXView {
     let revealDone: @Sendable (Int) -> Void
     let anchorItem: Int
     let intra: Double
+    /// The reset key is not the one last stored: the position is the start, and it must be stored with the key even
+    /// when it is where the grid already was, or the grid would start over every frame and never scroll.
+    let keyChanged: Bool
     let dragChanged: @Sendable (Double) -> Void
     let dragEnded: @Sendable () -> Void
     let wheel: @Sendable (Double) -> Void
@@ -362,7 +366,7 @@ private struct _LazyGridPrimitive<Content: XView>: XView, _PrimitiveXView {
             .onEnded { _ in dragEnded() }
         node.scrollRegion = (axis, wheel)
         let (tracks, count, length, spacing, content) = (tracks, count, length, spacing, content)
-        let (anchorItem, intra, normalize) = (anchorItem, intra, normalize)
+        let (anchorItem, intra, normalize, keyChanged) = (anchorItem, intra, normalize, keyChanged)
         let (reveal, handledReveal, revealDone) = (reveal, handledReveal, revealDone)
         let (hierarchy, pinnedContent) = (hierarchy, pinnedContent)
         let contentType: Any.Type = Content.self
@@ -396,7 +400,7 @@ private struct _LazyGridPrimitive<Content: XView>: XView, _PrimitiveXView {
                 revealDone(reveal.token)
             }
             let anchor = geometry.anchor(for: offset)
-            if anchor.item != anchorItem || anchor.intra != intra { normalize(anchor.item, anchor.intra) }
+            if keyChanged || anchor.item != anchorItem || anchor.intra != intra { normalize(anchor.item, anchor.intra) }
             let rows = geometry.visibleRows(at: offset)
             guard !rows.isEmpty else { return [] }
             let itemSize = geometry.itemSize

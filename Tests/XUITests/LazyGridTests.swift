@@ -140,6 +140,25 @@ func gridScrollsWithTheWheelAndStaysInsideItsContent() async {
     #expect(atStart.fills.first?.rect == Rect(x: 0, y: 0, width: 50, height: 50))
 }
 
+/// A grid given a reset key starts at the top with a key it has not stored yet. The key used to be stored only when the
+/// position moved, so such a grid started over on every frame and no scroll ever took hold.
+@Test @XUIActor
+func gridWithAResetKeyScrolls() async {
+    let store = StateStore()
+    let (_, initial) = await renderGrid(resetKey: "a", store: store)
+    #expect(initial.scroll(at: Point(x: 50, y: 100), by: Point(x: 0, y: -80)))
+    let (surface, scrolled) = await renderGrid(resetKey: "a", store: store)
+    #expect(surface.fills.first?.rect == Rect(x: 0, y: -30, width: 50, height: 50))
+
+    // A new key still brings it back to the start, and it scrolls from there too.
+    let (restarted, fresh) = await renderGrid(resetKey: "b", store: store)
+    #expect(restarted.fills.first?.rect == Rect(x: 0, y: 0, width: 50, height: 50))
+    _ = scrolled
+    #expect(fresh.scroll(at: Point(x: 50, y: 100), by: Point(x: 0, y: -30)))
+    let (again, _) = await renderGrid(resetKey: "b", store: store)
+    #expect(again.fills.first?.rect == Rect(x: 0, y: -30, width: 50, height: 50))
+}
+
 // MARK: - Pinned containers
 
 /// a            0
