@@ -84,6 +84,8 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         let after: Data
         let beforeID: UUID
         let afterID: UUID
+        /// How many amendments both snapshots already hold; the later ones are made to them when they are restored.
+        let amended: Int
     }
     private struct Group: Sendable {
         let name: String
@@ -102,26 +104,36 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
     private var redoEntries: [Entry] = []
     private var closed = false
     private var group: Group?
+    /// The `amend` changes the history's snapshots do not all hold yet; `amendments[0]` is amendment number
+    /// `amendmentBase`. Kept only back to the oldest entry's `amended`.
+    private var amendments: [@Sendable (inout Document) throws -> Void] = []
+    private var amendmentBase = 0
+    private var amendmentCount: Int { amendmentBase + amendments.count }
+    /// The most undo steps kept; older ones are dropped. Each step holds a whole snapshot of the document.
+    public let historyLimit: Int
 
-    private init(document: Data, location: Storage.Location, storage: Storage, codec: DocumentCodec<Document>, savedData: Data?) {
+    private init(document: Data, location: Storage.Location, storage: Storage, codec: DocumentCodec<Document>, savedData: Data?, historyLimit: Int) {
         self.current = document
         self.location = location
         self.storage = storage
         self.codec = codec
         self.savedData = savedData
+        self.historyLimit = max(1, historyLimit)
         if savedData != nil { self.savedID = currentID }
     }
 
     /// Creates a dirty, unsaved document. The destination is not touched until save.
-    public static func create(_ document: Document, at location: Storage.Location, storage: Storage, codec: DocumentCodec<Document> = .json) throws -> Self {
-        try Self(document: encode(document), location: location, storage: storage, codec: codec, savedData: nil)
+    public static func create(_ document: Document, at location: Storage.Location, storage: Storage, codec: DocumentCodec<Document> = .json,
+                              historyLimit: Int = 50) throws -> Self {
+        try Self(document: encode(document), location: location, storage: storage, codec: codec, savedData: nil, historyLimit: historyLimit)
     }
 
     /// A failed read or decode leaves any existing session untouched.
-    public static func open(at location: Storage.Location, storage: Storage, codec: DocumentCodec<Document> = .json) throws -> Self {
+    public static func open(at location: Storage.Location, storage: Storage, codec: DocumentCodec<Document> = .json,
+                            historyLimit: Int = 50) throws -> Self {
         let data = try storage.read(from: location)
         let document = try codec.decode(data)
-        return try Self(document: encode(document), location: location, storage: storage, codec: codec, savedData: data)
+        return try Self(document: encode(document), location: location, storage: storage, codec: codec, savedData: data, historyLimit: historyLimit)
     }
 
     public func document() throws -> Document {
@@ -146,8 +158,7 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         let next = try Self.encode(value)
         guard next != current else { return false }
         let nextID = UUID()
-        undoEntries.append(Entry(name: name, before: current, after: next, beforeID: currentID, afterID: nextID))
-        redoEntries.removeAll()
+        record(Entry(name: name, before: current, after: next, beforeID: currentID, afterID: nextID, amended: amendmentCount))
         current = next
         currentID = nextID
         return true
@@ -155,30 +166,29 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
 
     /// Changes the document without an undo step, for what is not an edit but is kept with the document (a choice made
     /// while performing). The change is made to every state the history can go back or forward to as well, so an undo or a
-    /// redo of another edit never brings the old value back.
-    public func amend(_ change: @Sendable (inout Document) throws -> Void) throws {
+    /// redo of another edit never brings the old value back. The history's snapshots are not rewritten here (that cost
+    /// grew with the history on every call): the change is kept and made to a snapshot when an undo or redo restores it.
+    /// A change that throws on an older snapshot is left out of that one.
+    public func amend(_ change: @escaping @Sendable (inout Document) throws -> Void) throws {
         try requireOpen()
         guard group == nil else { throw DocumentSessionError.editInProgress }
-        func amended(_ data: Data) throws -> Data {
-            var value = try JSONDecoder().decode(Document.self, from: data)
-            try change(&value)
-            return try Self.encode(value)
-        }
-        let next = try amended(current)
+        var value = try JSONDecoder().decode(Document.self, from: current)
+        try change(&value)
+        let next = try Self.encode(value)
         guard next != current else { return }
         current = next
         currentID = UUID()
-        undoEntries = try undoEntries.map { Entry(name: $0.name, before: try amended($0.before), after: try amended($0.after),
-                                                  beforeID: $0.beforeID, afterID: $0.afterID) }
-        redoEntries = try redoEntries.map { Entry(name: $0.name, before: try amended($0.before), after: try amended($0.after),
-                                                  beforeID: $0.beforeID, afterID: $0.afterID) }
+        amendments.append(change)
+        dropHeldAmendments()
     }
 
     public func undo() throws {
         try requireOpen()
         guard group == nil else { throw DocumentSessionError.editInProgress }
-        guard let entry = undoEntries.popLast() else { throw DocumentSessionError.undoUnavailable }
-        current = entry.before
+        guard let entry = undoEntries.last else { throw DocumentSessionError.undoUnavailable }
+        let restored = try restoring(entry.before, amended: entry.amended)
+        undoEntries.removeLast()
+        current = restored
         currentID = entry.beforeID
         redoEntries.append(entry)
     }
@@ -186,8 +196,10 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
     public func redo() throws {
         try requireOpen()
         guard group == nil else { throw DocumentSessionError.editInProgress }
-        guard let entry = redoEntries.popLast() else { throw DocumentSessionError.redoUnavailable }
-        current = entry.after
+        guard let entry = redoEntries.last else { throw DocumentSessionError.redoUnavailable }
+        let restored = try restoring(entry.after, amended: entry.amended)
+        redoEntries.removeLast()
+        current = restored
         currentID = entry.afterID
         undoEntries.append(entry)
     }
@@ -229,6 +241,7 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         closed = true
         undoEntries.removeAll()
         redoEntries.removeAll()
+        dropHeldAmendments()
         group = nil
     }
 
@@ -255,9 +268,9 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         try requireOpen()
         guard let group else { throw DocumentSessionError.noEditInProgress }
         if current != group.before {
-            undoEntries.append(Entry(name: group.name, before: group.before, after: current,
-                                     beforeID: group.beforeID, afterID: currentID))
-            redoEntries.removeAll()
+            // `amend` refuses to run while a group is open, so both snapshots hold every amendment so far.
+            record(Entry(name: group.name, before: group.before, after: current,
+                         beforeID: group.beforeID, afterID: currentID, amended: amendmentCount))
         }
         self.group = nil
     }
@@ -268,6 +281,35 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         current = group.before
         currentID = group.beforeID
         self.group = nil
+    }
+
+    /// A new undo step: the redo side is gone, and the oldest steps beyond `historyLimit` are dropped.
+    private func record(_ entry: Entry) {
+        undoEntries.append(entry)
+        redoEntries.removeAll()
+        if undoEntries.count > historyLimit { undoEntries.removeFirst(undoEntries.count - historyLimit) }
+        dropHeldAmendments()
+    }
+
+    /// A snapshot from the history with the amendments made since it was taken.
+    private func restoring(_ snapshot: Data, amended: Int) throws -> Data {
+        let pending = amendments.dropFirst(max(0, amended - amendmentBase))
+        guard !pending.isEmpty else { return snapshot }
+        var value = try JSONDecoder().decode(Document.self, from: snapshot)
+        for change in pending {
+            var changed = value
+            if (try? change(&changed)) != nil { value = changed }
+        }
+        return try Self.encode(value)
+    }
+
+    /// Forgets the amendments every snapshot in the history already holds.
+    private func dropHeldAmendments() {
+        let oldest = (undoEntries + redoEntries).map(\.amended).min() ?? amendmentCount
+        let held = min(max(0, oldest - amendmentBase), amendments.count)
+        guard held > 0 else { return }
+        amendments.removeFirst(held)
+        amendmentBase += held
     }
 
     private func requireOpen() throws {
