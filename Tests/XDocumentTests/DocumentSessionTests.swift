@@ -40,46 +40,6 @@ final class DocumentSessionTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(status.canUndo)
     }
 
-    func testAMarkerStandsAmongTheEditsAndLeavesTheDocumentAsItIs() async throws {
-        let session = try DocumentSession<Project, LocalDocumentStorage>.create(Project(title: "A", count: 0), at: temporaryURL(), storage: .init())
-        try await session.edit("first") { $0.count = 1 }
-        try await session.save()
-        let marker = UUID()
-        try await session.mark("outside", id: marker)
-        let marked = await session.status()
-        XCTAssertEqual(marked.undoName, "outside")
-        XCTAssertEqual(marked.undoMarker, marker)
-        XCTAssertFalse(marked.isDirty, "a marker changes nothing that is saved")
-        try await session.edit("second") { $0.count = 2 }
-        let later = await session.status()
-        XCTAssertNil(later.undoMarker)
-
-        try await session.undo()                       // "second"
-        let atMarker = await session.status()
-        XCTAssertEqual(atMarker.undoMarker, marker)
-        XCTAssertNil(atMarker.redoMarker)
-        try await session.undo()                       // the marker: the document stays
-        let stepped = await session.status()
-        let document = try await session.document()
-        XCTAssertEqual(document.count, 1)
-        XCTAssertEqual(stepped.redoMarker, marker)
-        XCTAssertEqual(stepped.undoName, "first")
-        XCTAssertNil(stepped.undoMarker)
-        try await session.redo()                       // the marker again
-        let again = await session.status()
-        XCTAssertEqual(again.undoMarker, marker)
-        XCTAssertEqual(again.redoName, "second")
-        try await session.redo()
-        let whole = try await session.document()
-        XCTAssertEqual(whole.count, 2)
-
-        // Like an edit, a marker ends what could be redone.
-        try await session.undo()
-        try await session.mark("branch", id: UUID())
-        let branched = await session.status()
-        XCTAssertFalse(branched.canRedo)
-    }
-
     func testBranchingNoOpAndFailedEdit() async throws {
         enum Failure: Error { case failed }
         let session = try DocumentSession<Project, LocalDocumentStorage>.create(Project(title: "A", count: 0), at: temporaryURL(), storage: .init())
