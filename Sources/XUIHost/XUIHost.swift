@@ -162,7 +162,7 @@ public final class XUIHost: @unchecked Sendable {
         dragDrop.endFrame(layout)
         shortcuts.replace(with: layout.shortcuts)
         // A view with an undo manager of its own that is gone from the screen no longer has the focus.
-        undoFocus.keep(among: layout.regions.compactMap { ($0.payload.base as? XUndoArea)?.undoManager })
+        undoFocus.shown(layout.regions.compactMap { $0.payload.base as? XUndoArea })
 
         focusStore.selectedID = FocusNavigator.selectInitial(
             in: layout.controls,

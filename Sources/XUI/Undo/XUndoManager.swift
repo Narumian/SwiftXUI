@@ -176,12 +176,14 @@ public extension XUndoAction {
     }
 }
 
-/// A view's own undo manager, as a region of the layout: a press inside it aims undo and redo at that manager.
+/// A view's own undo manager, as a region of the layout: a press inside it aims undo and redo at that manager. One that
+/// holds the focus has it for as long as it is shown, wherever the presses land.
 public struct XUndoArea: Hashable, Sendable {
     public let undoManager: XUndoManager
-    public init(_ undoManager: XUndoManager) { self.undoManager = undoManager }
-    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.undoManager === rhs.undoManager }
-    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(undoManager)) }
+    public let holdsFocus: Bool
+    public init(_ undoManager: XUndoManager, holdsFocus: Bool = false) { self.undoManager = undoManager; self.holdsFocus = holdsFocus }
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.undoManager === rhs.undoManager && lhs.holdsFocus == rhs.holdsFocus }
+    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(undoManager)); hasher.combine(holdsFocus) }
 }
 
 /// A region a press may land in without moving the undo focus: the undo and redo buttons themselves.
@@ -196,10 +198,14 @@ public struct XUndoFocusKept: Hashable, Sendable {
 /// press elsewhere aims them back at the root, as the keyboard is aimed by `keyFocusArea`. The focused manager is the only
 /// one reached: when it has nothing to undo, nothing is undone (the command does not fall through to the root, which
 /// would take back a change the view does not show).
+///
+/// A view that holds the focus (`.undoManager(_:holdsFocus: true)`: a sheet, which lets nothing else be pressed while it
+/// is up) has it from the frame it appears in to the frame it is gone, without a press and whatever is pressed.
 public final class XUndoFocus: @unchecked Sendable {
     private let lock = NSLock()
     private var rootManager: XUndoManager
     private var focusedManager: XUndoManager?
+    private var held = false
 
     public init(root: XUndoManager = XUndoManager()) { rootManager = root }
 
@@ -212,18 +218,34 @@ public final class XUndoFocus: @unchecked Sendable {
     /// The manager of the view that has the focus, when that view has one of its own.
     public var focused: XUndoManager? { lock.withLock { focusedManager } }
 
+    /// Whether a view that holds the focus is shown: presses do not move it then.
+    public var isHeld: Bool { lock.withLock { held } }
+
     /// The manager undo and redo reach now.
     public var current: XUndoManager { lock.withLock { focusedManager ?? rootManager } }
 
+    /// A press aims the commands at `undoManager` (nil: at the root), unless a view that is shown holds the focus.
     public func focus(_ undoManager: XUndoManager?) {
-        lock.withLock { focusedManager = undoManager }
+        lock.withLock {
+            guard !held else { return }
+            focusedManager = undoManager
+        }
     }
 
-    /// The focused manager's view is no longer on screen: the commands reach the root again.
-    public func keep(among shown: [XUndoManager]) {
+    /// The undo areas of the frame just laid out. One that holds the focus takes it (the one declared last, where there
+    /// are several: a sheet over a sheet); when it is gone the commands reach the root again, as they do when the view
+    /// whose manager had the focus is no longer on screen.
+    public func shown(_ areas: [XUndoArea]) {
         lock.withLock {
-            guard let focusedManager, !shown.contains(where: { $0 === focusedManager }) else { return }
-            self.focusedManager = nil
+            if let holder = areas.last(where: \.holdsFocus) {
+                focusedManager = holder.undoManager
+                held = true
+            } else if held {
+                focusedManager = nil
+                held = false
+            } else if let focusedManager, !areas.contains(where: { $0.undoManager === focusedManager }) {
+                self.focusedManager = nil
+            }
         }
     }
 
@@ -234,8 +256,10 @@ public final class XUndoFocus: @unchecked Sendable {
 public extension XView {
     /// Gives this view an undo manager of its own. Its descendants get it as `@EnvironmentObject var undoManager:
     /// XUndoManager`, and while the focus is inside the view (after a press inside it) undo and redo reach it and no other.
-    func undoManager(_ undoManager: XUndoManager) -> _EnvironmentModifier<_RegionModifier<Self>, XUndoManager> {
-        region(XUndoArea(undoManager)).environment(undoManager)
+    /// With `holdsFocus` the view has the focus for as long as it is shown: for a sheet, whose manager the commands must
+    /// reach from the moment it is up (before anything in it was pressed, and after a press on its scrim).
+    func undoManager(_ undoManager: XUndoManager, holdsFocus: Bool = false) -> _EnvironmentModifier<_RegionModifier<Self>, XUndoManager> {
+        region(XUndoArea(undoManager, holdsFocus: holdsFocus)).environment(undoManager)
     }
 
     /// A press on this view leaves the undo focus where it is. For the controls that undo and redo: they act on the

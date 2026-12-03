@@ -233,3 +233,32 @@ func twoWindowsHaveTwoUndoManagers() async {
     #expect(a.value == 0 && b.value == 1)
     #expect(second.undoManager.canUndo && !second.undoManager.canRedo)
 }
+
+/// A sheet's undo manager has the focus from the frame the sheet is up to the frame it is gone: nothing in it has to be
+/// pressed first, and a press outside it (on its scrim) does not hand the commands to what lies under it.
+@Test @XUIActor
+func aViewThatHoldsTheUndoFocusHasItWhileItIsShown() async {
+    let host = XUIHost(size: RenderSize(width: 250, height: 100))
+    let sheet = XUndoManager()
+    @XUIActor func render(sheetShown: Bool) async -> XUIFrame {
+        await host.render(
+            HStack(spacing: 0) {
+                Color(red: 0.1, green: 0.1, blue: 0.1).frame(width: 100, height: 100)
+                if sheetShown {
+                    Color(red: 0.2, green: 0.2, blue: 0.2).frame(width: 100, height: 100).undoManager(sheet, holdsFocus: true)
+                }
+            }, time: 0)
+    }
+    var frame = await render(sheetShown: false)
+    #expect(host.undoFocus.current === host.undoManager)
+
+    frame = await render(sheetShown: true)
+    #expect(host.undoFocus.current === sheet, "without a press")
+    #expect(host.undoFocus.isHeld)
+    press(host, x: 50, in: frame)                        // outside the sheet
+    #expect(host.undoFocus.current === sheet)
+
+    _ = await render(sheetShown: false)
+    #expect(host.undoFocus.focused == nil && !host.undoFocus.isHeld)
+    #expect(host.undoFocus.current === host.undoManager)
+}
