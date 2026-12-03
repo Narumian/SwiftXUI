@@ -68,6 +68,10 @@ public struct DocumentStatus: Equatable, Sendable {
     public let canRedo: Bool
     public let undoName: String?
     public let redoName: String?
+    /// The marker the next undo (or redo) steps over, when that step is one (`DocumentSession.mark`): the document stays as
+    /// it is, and what the marker stands for is the caller's to take back (or to make again).
+    public let undoMarker: UUID?
+    public let redoMarker: UUID?
 }
 
 /// Owns one document and its history. The document must encode its complete
@@ -86,6 +90,8 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         let afterID: UUID
         /// How many amendments both snapshots already hold; the later ones are made to them when they are restored.
         let amended: Int
+        /// Set for a step that changes nothing in the document (`mark`): it has no snapshots.
+        var marker: UUID? = nil
     }
     private struct Group: Sendable {
         let name: String
@@ -145,7 +151,9 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         DocumentStatus(isClosed: closed, isDirty: !closed && savedID != currentID,
                        canUndo: !closed && group == nil && !undoEntries.isEmpty, canRedo: !closed && group == nil && !redoEntries.isEmpty,
                        undoName: closed ? nil : undoEntries.last?.name,
-                       redoName: closed ? nil : redoEntries.last?.name)
+                       redoName: closed ? nil : redoEntries.last?.name,
+                       undoMarker: closed || group != nil ? nil : undoEntries.last?.marker,
+                       redoMarker: closed || group != nil ? nil : redoEntries.last?.marker)
     }
 
     /// One invocation is one atomic undo step. Throwing discards the edit.
@@ -182,10 +190,25 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         dropHeldAmendments()
     }
 
+    /// A step that changes nothing in the document. It stands in the history, in order with the edits, for a change kept
+    /// somewhere else: something the application did outside its document and still wants taken back in turn. Undoing or
+    /// redoing it leaves the document as it is; `status()` says beforehand that the next step is this marker, and the caller
+    /// takes its own change back or makes it again. Like an edit it ends what could be redone.
+    public func mark(_ name: String, id: UUID) throws {
+        try requireOpen()
+        guard group == nil else { throw DocumentSessionError.editInProgress }
+        record(Entry(name: name, before: Data(), after: Data(), beforeID: currentID, afterID: currentID, amended: amendmentCount, marker: id))
+    }
+
     public func undo() throws {
         try requireOpen()
         guard group == nil else { throw DocumentSessionError.editInProgress }
         guard let entry = undoEntries.last else { throw DocumentSessionError.undoUnavailable }
+        if entry.marker != nil {
+            undoEntries.removeLast()
+            redoEntries.append(entry)
+            return
+        }
         let restored = try restoring(entry.before, amended: entry.amended)
         undoEntries.removeLast()
         current = restored
@@ -197,6 +220,11 @@ public actor DocumentSession<Document: Codable & Sendable, Storage: DocumentStor
         try requireOpen()
         guard group == nil else { throw DocumentSessionError.editInProgress }
         guard let entry = redoEntries.last else { throw DocumentSessionError.redoUnavailable }
+        if entry.marker != nil {
+            redoEntries.removeLast()
+            undoEntries.append(entry)
+            return
+        }
         let restored = try restoring(entry.after, amended: entry.amended)
         redoEntries.removeLast()
         current = restored
