@@ -61,12 +61,14 @@ public struct _TapGestureModifier<Content: XView>: XView, _PrimitiveXView {
 public struct _ToolTipModifier<Content: XView>: XView, _PrimitiveXView {
     public typealias Body = Never
     let content: Content
-    let message: String
+    let message: String?
+    var option: String? = nil
 
     @XUIActor
     func _lower(id stateID: StateIdentity, store: StateStore) async -> [LayoutNode] {
         let wrapper = LayoutNode(layout: PassthroughLayout(), children: await lower(content, id: stateID, store: store))
         wrapper.toolTip = message
+        wrapper.optionHint = option
         return [wrapper]
     }
 }
@@ -203,5 +205,11 @@ public extension XView {
     /// Hosts that do not provide native tooltips can ignore the metadata.
     func toolTip(_ message: String) -> _ToolTipModifier<Self> {
         _ToolTipModifier(content: self, message: message)
+    }
+
+    /// Says what a press does here while Option is held (`"STOP"`, `"RESET"`): while Option is down and the pointer is on
+    /// this view, the label is shown by the pointer at once. A view where Option changes nothing has none.
+    func optionHint(_ label: String) -> _ToolTipModifier<Self> {
+        _ToolTipModifier(content: self, message: nil, option: label)
     }
 }

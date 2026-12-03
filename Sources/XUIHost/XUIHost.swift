@@ -28,6 +28,8 @@ public final class XUIHost: @unchecked Sendable {
     public let shortcuts = KeyShortcutTable()
     /// Which `.keyFocusArea` the keyboard is aimed at; a press inside an area aims it there.
     public var keyFocus: KeyFocusStore { shortcuts.keyFocus }
+    /// The help tags and Option hints, drawn by the pointer on top of the frame.
+    public let toolTips = ToolTipStore()
     /// Where copy / cut / paste go. The platform shell replaces this with the system pasteboard.
     public var clipboard: any XClipboard = InMemoryClipboard()
 
@@ -150,6 +152,10 @@ public final class XUIHost: @unchecked Sendable {
             in: layout.controls,
             current: focusStore.selectedID
         )
+        // On top of everything, after the layout: the tag for where the pointer is.
+        toolTips.paint(on: surface, size: Size(width: Double(size.width), height: Double(size.height)), toolTips: layout.toolTips,
+                       time: frameEnvironment.fxTime, option: keyModifierState.snapshot.effective.contains(.option),
+                       drag: dragDrop.dragLabel, menuOpen: dragDrop.isMenuOpen)
         let frame = XUIFrame(scene: surface.scene, layout: layout,
                              stats: XUIFrameStats(measureCalls: surface.measureCalls, layoutPasses: previous == nil ? 1 : 0,
                                                   staticDrawHits: surface.staticDrawHits, staticDrawMisses: surface.staticDrawMisses))
@@ -165,6 +171,8 @@ public final class XUIHost: @unchecked Sendable {
     @discardableResult
     @XUIActor
     public func pointer(_ event: PointerEvent, in frame: XUIFrame) -> Bool {
+        let point = Point(x: Double(event.position.x), y: Double(event.position.y))
+        if event.phase == .began { toolTips.press(at: point) } else { toolTips.move(to: point) }
         let taken = routePointer(event, in: frame)
         // A pointer that only moves changes nothing a view can read by itself: whatever a gesture changes in the state a
         // view declares from is noted by the state store (which keeps the layout key current), and what a view draws
@@ -192,6 +200,11 @@ public final class XUIHost: @unchecked Sendable {
             input,
             in: frame.layout
         )
+    }
+
+    /// The pointer moved with no button down, or left the view (nil): the help tag under it is drawn with the next frame.
+    public func hover(at position: RenderPoint?) {
+        toolTips.move(to: position.map { Point(x: Double($0.x), y: Double($0.y)) })
     }
 
     /// A wheel or trackpad scroll at `position`. `delta` is how far the content should move, in points (the sign

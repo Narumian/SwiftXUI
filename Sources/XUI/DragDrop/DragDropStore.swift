@@ -52,6 +52,7 @@ public final class DragDropStore: @unchecked Sendable {
         var target: ResolvedDropTarget?
         var hoverClock: Double
         var springFired: Bool
+        var label: String? = nil
     }
 
     struct Pose {
@@ -106,6 +107,12 @@ public final class DragDropStore: @unchecked Sendable {
         case .dragging, .settling: true
         default: false
         }
+    }
+
+    /// The label the dragged view made when it lifted, and where the pointer is: drawn by the pointer through the drag.
+    public var dragLabel: (text: String, position: Point)? {
+        guard case .dragging(let s) = phase, let label = s.label, !label.isEmpty else { return nil }
+        return (label, s.position)
     }
 
     /// The view being dragged, so it can show an empty slot.
@@ -267,7 +274,7 @@ public final class DragDropStore: @unchecked Sendable {
         capturePointer?(p.pointerID)
         phase = .dragging(Session(pointerID: p.pointerID, source: source, payload: source.spec.makePayload(),
                                   start: point, position: point, liftClock: clock, menu: p.menu,
-                                  target: nil, hoverClock: clock, springFired: false))
+                                  target: nil, hoverClock: clock, springFired: false, label: source.spec.makeLabel?()))
         onFeedback?(.lift)
     }
 

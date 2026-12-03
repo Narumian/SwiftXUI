@@ -68,6 +68,8 @@ struct DragSourceSpec: @unchecked Sendable {
     let preview: AnyView
     let activation: DragActivation
     let cornerRadius: Double
+    /// Made when the view lifts, as the payload is: a label that follows the pointer through the drag (`"⌥ COPY"`).
+    var makeLabel: (@Sendable () -> String?)? = nil
 }
 
 /// What `.dropDestination` registers for a view.

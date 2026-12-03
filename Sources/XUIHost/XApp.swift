@@ -131,6 +131,9 @@ public final class XAppSession<App: XApp> {
         return host.pointer(event, in: lastFrame)
     }
 
+    /// The pointer moved with no button down, or left the view (nil).
+    public func hover(at position: RenderPoint?) { host.hover(at: position) }
+
     /// A wheel or trackpad scroll at `position`; `delta` is how far the content should move, in points.
     @discardableResult
     public func scroll(at position: RenderPoint, by delta: RenderPoint) -> Bool {

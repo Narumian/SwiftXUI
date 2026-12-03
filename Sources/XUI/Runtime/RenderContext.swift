@@ -90,11 +90,15 @@ public struct ResolvedTapGesture {
 /// using the operating system's hover delay and edge-aware tooltip placement.
 public struct ResolvedToolTip: Equatable, Sendable {
     public var rect: Rect
+    /// Empty for a view that only says what Option does.
     public var message: String
+    /// What a press does while Option is held, or nil when Option changes nothing here.
+    public var option: String?
 
-    public init(rect: Rect, message: String) {
+    public init(rect: Rect, message: String, option: String? = nil) {
         self.rect = rect
         self.message = message
+        self.option = option
     }
 }
 
@@ -179,9 +183,10 @@ public final class RenderContext {
         tapGestures.append(ResolvedTapGesture(rect: rect, id: id, label: label, action: action))
     }
 
-    func addToolTip(_ rect: Rect, message: String) {
-        guard acceptsInput, !message.isEmpty else { return }
-        toolTips.append(ResolvedToolTip(rect: rect, message: message))
+    func addToolTip(_ rect: Rect, message: String, option: String? = nil) {
+        let option = option.flatMap { $0.isEmpty ? nil : $0 }
+        guard acceptsInput, !message.isEmpty || option != nil else { return }
+        toolTips.append(ResolvedToolTip(rect: rect, message: message, option: option))
     }
 
     /// Registers a drag target resolved while a DrawLayer paints.

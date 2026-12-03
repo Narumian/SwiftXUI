@@ -54,8 +54,8 @@ enum LayoutEngine {
         if let control = node.control {
             context.addControl(control, rect: node.frame)
         }
-        if let toolTip = node.toolTip {
-            context.addToolTip(node.frame, message: toolTip)
+        if node.toolTip != nil || node.optionHint != nil {
+            context.addToolTip(node.frame, message: node.toolTip ?? "", option: node.optionHint)
         }
         if let action = node.tapGesture, !node.tapGestureAfterChildren {
             context.addTapGesture(node.frame, id: node.tapGestureID, label: node.tapGestureLabel, action: action)

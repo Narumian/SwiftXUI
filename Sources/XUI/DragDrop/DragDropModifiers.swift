@@ -11,6 +11,7 @@ public struct _DraggableModifier<Content: XView>: XView, _PrimitiveXView {
     let activation: DragActivation
     let slotCornerRadius: Double
     let key: AnyHashable?
+    var label: (@Sendable () -> String?)? = nil
 
     @XUIActor
     func _lower(id: StateIdentity, store: StateStore) async -> [LayoutNode] {
@@ -28,7 +29,7 @@ public struct _DraggableModifier<Content: XView>: XView, _PrimitiveXView {
         let node = LayoutNode(layout: DecorationLayout(kind: .overlay, alignment: .center), children: children)
         node.dragSource = DragSourceSpec(id: key, typeID: typeID, makePayload: payload,
                                          preview: preview ?? AnyView(content), activation: activation,
-                                         cornerRadius: slotCornerRadius)
+                                         cornerRadius: slotCornerRadius, makeLabel: label)
         return [node]
     }
 }
@@ -71,14 +72,17 @@ public extension XView {
     /// The preview that follows the pointer is this view itself; pass `preview:` for something else.
     /// `cornerRadius` rounds the empty slot and the backing of the preview. `id` names the item so the empty slot stays with it if the list shifts during the drag.
     /// A view that is also a `.contextMenu` opens its menu when it is lifted and released in place.
+    /// `label` is made when the view lifts, as the payload is, and follows the pointer through the drag: say there what
+    /// the drag will do when that is not the plain move (`"⌥ COPY"` for a drag lifted with Option held).
     func draggable<T: XTransferable>(
         _ payload: @autoclosure @escaping @Sendable () -> T,
         activation: DragActivation = .automatic,
         cornerRadius slotCornerRadius: Double = 0,
-        id: AnyHashable? = nil
+        id: AnyHashable? = nil,
+        label: (@Sendable () -> String?)? = nil
     ) -> _DraggableModifier<Self> {
         _DraggableModifier(content: self, typeID: ObjectIdentifier(T.self), payload: { DragPayload(payload()) },
-                           preview: nil, activation: activation, slotCornerRadius: slotCornerRadius, key: id)
+                           preview: nil, activation: activation, slotCornerRadius: slotCornerRadius, key: id, label: label)
     }
 
     func draggable<T: XTransferable, Preview: XView>(

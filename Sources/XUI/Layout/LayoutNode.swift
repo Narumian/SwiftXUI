@@ -77,8 +77,10 @@ final class LayoutNode {
     var tapGesture: (() -> Void)?
     var tapGestureID: String?
     var tapGestureLabel: String?
-    /// Native help tag attached to this resolved frame by `.toolTip(_:)`.
+    /// The help tag `.toolTip(_:)` attaches to this frame; the host draws it by the pointer after a short rest.
     var toolTip: String?
+    /// What a press does here while Option is held (`.optionHint(_:)`): shown by the pointer as soon as Option is down.
+    var optionHint: String?
     /// Drag gesture registered by `.gesture(DragGesture(...))`.
     var dragGesture: DragGesture?
     /// Wheel and trackpad scrolling of this node (a scroll view's or a lazy grid's), along `axis`.
