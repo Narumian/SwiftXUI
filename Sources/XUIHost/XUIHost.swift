@@ -28,6 +28,15 @@ public final class XUIHost: @unchecked Sendable {
     public let shortcuts = KeyShortcutTable()
     /// Which `.keyFocusArea` the keyboard is aimed at; a press inside an area aims it there.
     public var keyFocus: KeyFocusStore { shortcuts.keyFocus }
+    /// Which undo manager undo and redo reach: the window's own (`undoFocus.root`), or that of the view a press gave the
+    /// focus to (`.undoManager(_:)`).
+    public let undoFocus = XUndoFocus()
+    /// The window's own undo manager: what views get as `@EnvironmentObject var undoManager: XUndoManager` unless an
+    /// ancestor has one of its own. An application may put its document's manager here.
+    public var undoManager: XUndoManager {
+        get { undoFocus.root }
+        set { undoFocus.root = newValue }
+    }
     /// The help tags and Option hints, drawn by the pointer on top of the frame.
     public let toolTips = ToolTipStore()
     /// Where copy / cut / paste go. The platform shell replaces this with the system pasteboard.
@@ -110,6 +119,8 @@ public final class XUIHost: @unchecked Sendable {
         frameEnvironment.environmentObject(textFocus)
         frameEnvironment.environmentObject(dragDrop)
         frameEnvironment.environmentObject(keyFocus)
+        frameEnvironment.environmentObject(undoFocus)
+        frameEnvironment.environmentObject(undoFocus.root)
         dragDrop.beginFrame(clock: frameEnvironment.fxTime)
 
         let surface = SceneCanvas(
@@ -150,6 +161,8 @@ public final class XUIHost: @unchecked Sendable {
         textFocus.endFrame()
         dragDrop.endFrame(layout)
         shortcuts.replace(with: layout.shortcuts)
+        // A view with an undo manager of its own that is gone from the screen no longer has the focus.
+        undoFocus.keep(among: layout.regions.compactMap { ($0.payload.base as? XUndoArea)?.undoManager })
 
         focusStore.selectedID = FocusNavigator.selectInitial(
             in: layout.controls,
@@ -202,6 +215,12 @@ public final class XUIHost: @unchecked Sendable {
         if textFocus.handleKeyboardPointer(input) { return true }
         // A press aims the keyboard at the key focus area under it, or at none.
         if event.phase == .began { keyFocus.focus(frame.layout.hit(position, as: KeyFocusArea.self)?.id) }
+        // A press aims undo and redo too: at the manager of the innermost view under it that has one, or at the window's.
+        if event.phase == .began, frame.layout.hit(position, as: XUndoFocusKept.self) == nil {
+            let areas = frame.layout.regions.filter { $0.rect.contains(position) && $0.payload.base is XUndoArea }
+            let innermost = areas.min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }
+            undoFocus.focus((innermost?.payload.base as? XUndoArea)?.undoManager)
+        }
         // A lifted drag owns its pointer; a press that might lift is only watched until it does.
         if dragDrop.handle(input, in: frame.layout) { return true }
         return gestureRuntime.handle(
