@@ -37,6 +37,9 @@ public final class XUIHost: @unchecked Sendable {
     private var measurementRevision: UInt64 = 0
     private var environmentRevision: UInt64 = 0
     private var inputRevision: UInt64 = 0
+    /// The pointers that are down now: pressed, and neither ended nor cancelled yet. An application reads it to tell one
+    /// gesture from the next (what a hand changes between a press and its release is one change).
+    @XUIActor public private(set) var pointersDown: Set<Int> = []
     private struct LayoutKey: Equatable {
         let rootType: ObjectIdentifier
         let size: RenderSize
@@ -173,6 +176,11 @@ public final class XUIHost: @unchecked Sendable {
     public func pointer(_ event: PointerEvent, in frame: XUIFrame) -> Bool {
         let point = Point(x: Double(event.position.x), y: Double(event.position.y))
         if event.phase == .began { toolTips.press(at: point) } else { toolTips.move(to: point) }
+        switch event.phase {
+        case .began: pointersDown.insert(event.id)
+        case .ended, .cancelled: pointersDown.remove(event.id)
+        default: break
+        }
         let taken = routePointer(event, in: frame)
         // A pointer that only moves changes nothing a view can read by itself: whatever a gesture changes in the state a
         // view declares from is noted by the state store (which keeps the layout key current), and what a view draws
