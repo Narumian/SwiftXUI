@@ -16,6 +16,8 @@ public struct FileCategory: RawRepresentable, Hashable, Sendable {
     public static let project = FileCategory(rawValue: 6)
     public static let text = FileCategory(rawValue: 7)
     public static let other = FileCategory(rawValue: 8)
+    /// Code that runs: JavaScript and the like.
+    public static let script = FileCategory(rawValue: 9)
 
     /// The first number a host may use for a category of its own.
     public static let firstCustom: UInt8 = 64
@@ -29,6 +31,7 @@ public struct FileCategory: RawRepresentable, Hashable, Sendable {
         case "ild", "ildx", "lsf": .laser
         case "trident": .project
         case "txt", "md", "json", "csv", "xml": .text
+        case "js", "mjs", "cjs", "ts", "lua", "py": .script
         default: .other
         }
     }

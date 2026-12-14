@@ -25,6 +25,7 @@ enum Palette {
         case .laser: XColorValue(hex: 0x7ee08a)
         case .project: XColorValue(hex: 0xe0a07e)
         case .text: XColorValue(hex: 0xc4c8cc)
+        case .script: XColorValue(hex: 0xd186c4)
         default: XColorValue(hex: 0x868b90)   // other, and any category the host defined without a colour
         }
     }

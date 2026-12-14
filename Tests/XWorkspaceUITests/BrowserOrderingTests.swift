@@ -54,6 +54,7 @@ func categoriesComeFromTheExtension() {
     #expect(item("x.PNG").category == .image)
     #expect(item("x.fs").category == .shader)
     #expect(item("x.ild").category == .laser)
+    #expect(item("x.mjs").category == .script)
     #expect(item("noext").category == .other)
     #expect(item("sub", directory: true).category == .folder)
 }
