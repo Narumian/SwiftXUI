@@ -6,8 +6,13 @@ public struct DragDropArea<Content: XView>: XView, _PrimitiveXView {
     public typealias Body = Never
 
     let content: Content
+    let menuDismissLabel: String
 
-    public init(@XViewBuilder content: () -> Content) { self.content = content() }
+    /// `menuDismissLabel` names the tap outside an open context menu for assistive tools, in the app's own language.
+    public init(menuDismissLabel: String = "Close", @XViewBuilder content: () -> Content) {
+        self.menuDismissLabel = menuDismissLabel
+        self.content = content()
+    }
 
     @XUIActor
     func _lower(id: StateIdentity, store: StateStore) async -> [LayoutNode] {
@@ -65,7 +70,7 @@ public struct DragDropArea<Content: XView>: XView, _PrimitiveXView {
         let layer = LayoutNode(layout: MenuPlacementLayout(anchor: menu.anchor), children: [scrim, panelNode])
         layer.tapGesture = { [weak dragDrop] in dragDrop?.closeMenu() }
         layer.tapGestureID = "context-menu-dismiss"
-        layer.tapGestureLabel = "閉じる"
+        layer.tapGestureLabel = menuDismissLabel
         layer.tapGestureAfterChildren = true
         return layer
     }
