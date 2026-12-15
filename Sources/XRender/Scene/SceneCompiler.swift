@@ -312,7 +312,36 @@ public final class SceneShapeCache {
     fileprivate var current: [Entry?] = []
     fileprivate var dimensions: (RenderSize, RenderSize, Bool)?
     fileprivate var floats = 0
+    fileprivate var shift = 0
+    public private(set) var hits = 0
     public init() {}
+
+    /// The vertices of the shape that stood here the frame before; a shape put in or taken out before it is looked past.
+    fileprivate func reuse(_ shape: ShapeCommand) -> [Float]? {
+        if current.isEmpty { hits = 0 }
+        let found = SceneCacheSearch.find(at: current.count, shift: &shift, count: previous.count) { previous[$0]?.shape == shape }
+        guard let vertices = found.flatMap({ previous[$0]?.vertices }) else { return nil }
+        hits += 1
+        return vertices
+    }
+}
+
+/// Where in the frame before a command stands now, when commands were put in or taken out before it: the place it had
+/// moved to so far, then nearby.
+enum SceneCacheSearch {
+    static let reach = 16
+
+    static func find(at index: Int, shift: inout Int, count: Int, matches: (Int) -> Bool) -> Int? {
+        let at = index + shift
+        if at >= 0, at < count, matches(at) { return at }
+        for step in 1...reach {
+            for candidate in [at + step, at - step] where candidate >= 0 && candidate < count && matches(candidate) {
+                shift = candidate - index
+                return candidate
+            }
+        }
+        return nil
+    }
 }
 
 /// Reuses compiled text geometry from the preceding frame. Keep one cache per render session.
@@ -335,6 +364,7 @@ public final class SceneTextCache {
 
     private var previous: [Entry?] = []
     private var current: [Entry?] = []
+    private var shift = 0
     private var dimensions: (RenderSize, RenderSize, Bool)?
     private var fonts: FontBook?
     private var floats = 0
@@ -352,14 +382,15 @@ public final class SceneTextCache {
         dimensions = (canvas, framebuffer, fit)
         self.fonts = fonts
         floats = 0
+        shift = 0
         hits = 0
         misses = 0
     }
 
     fileprivate func reuse(_ command: TextCommand) -> Geometry? {
-        let index = current.count
-        guard index < Self.maxEntries, index < previous.count,
-              let entry = previous[index], entry.command == command else {
+        guard current.count < Self.maxEntries,
+              let at = SceneCacheSearch.find(at: current.count, shift: &shift, count: previous.count, matches: { previous[$0]?.command == command }),
+              let entry = previous[at] else {
             misses += 1
             return nil
         }
@@ -421,6 +452,7 @@ public enum SceneCompiler {
             shapeCache.dimensions = (effectiveCanvas, framebuffer, fit)
             shapeCache.current.removeAll(keepingCapacity: true)
             shapeCache.floats = 0
+            shapeCache.shift = 0
         }
         frame.shaderRegions = scene.shaderRegions.map {
             CompiledShaderRegion(rect: box.pixels($0.rect), shader: $0.shader)
@@ -478,12 +510,10 @@ public enum SceneCompiler {
                     continue
                 }
                 openShapeRun(clip(shape.clip))
-                if let shapeCache, case .stroke = shape.geometry {
-                    let index = shapeCache.current.count
-                    let cached = index < shapeCache.previous.count ? shapeCache.previous[index] : nil
+                if let shapeCache {
                     let vertices: [Float]
-                    if let cached, cached.shape == shape {
-                        vertices = cached.vertices
+                    if let cached = shapeCache.reuse(shape) {
+                        vertices = cached
                     } else {
                         var made: [Float] = []
                         appendNDC(&made, ShapeMesher.mesh(shape), box)

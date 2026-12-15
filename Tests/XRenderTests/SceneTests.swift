@@ -111,6 +111,26 @@ import XShader
     check([stroke(1)])
 }
 
+@Test func cachedShapesAreFoundPastAShapePutInBeforeThem() {
+    let cache = SceneShapeCache()
+    let canvas = RenderSize(width: 100, height: 100)
+    func box(_ x: Float) -> DrawCommand {
+        .shape(ShapeCommand(geometry: .rect(RenderRect(x: x, y: 5, width: 8, height: 8), corner: 2), color: .white))
+    }
+    let line = DrawCommand.shape(ShapeCommand(geometry: .stroke(points: [.init(x: 1, y: 1), .init(x: 9, y: 30)], width: 2, closed: false),
+                                              color: .white))
+    func check(_ commands: [DrawCommand], hits: Int) {
+        let scene = Scene(commands: commands)
+        #expect(SceneCompiler.compile(scene, canvas: canvas, framebuffer: canvas, shapeCache: cache)
+                == SceneCompiler.compile(scene, canvas: canvas, framebuffer: canvas))
+        #expect(cache.hits == hits)
+    }
+    check([box(1), box(20), line, box(40)], hits: 0)
+    // A live bar comes in after the first: every shape after it is still taken from the frame before.
+    check([box(1), box(70), box(20), line, box(40)], hits: 4)
+    check([box(1), box(20), line, box(40)], hits: 4)
+}
+
 private func square(_ layer: RenderLayer, color: RenderColor = .white) -> DrawCommand {
     .shape(ShapeCommand(geometry: .rect(RenderRect(x: 0, y: 0, width: 10, height: 10), corner: 0),
                         color: color, layer: layer))
