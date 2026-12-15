@@ -99,16 +99,19 @@ public struct BrowserItem: Sendable {
 public struct BrowserFilter: Sendable, Equatable {
     public var categories: Set<FileCategory>?
     public var extensions: Set<String>?
+    /// Folders left out by their extension: a package an app keeps its own files in, which is not browsed into.
+    public var hiddenFolderExtensions: Set<String>
 
-    public init(categories: Set<FileCategory>? = nil, extensions: Set<String>? = nil) {
+    public init(categories: Set<FileCategory>? = nil, extensions: Set<String>? = nil, hiddenFolderExtensions: Set<String> = []) {
         self.categories = categories
         self.extensions = extensions
+        self.hiddenFolderExtensions = hiddenFolderExtensions
     }
 
     public static let all = BrowserFilter()
 
     func admits(_ item: BrowserItem) -> Bool {
-        if item.isDirectory { return true }
+        if item.isDirectory { return !hiddenFolderExtensions.contains(item.entry.fileExtension) }
         if let categories, !categories.contains(item.category) { return false }
         if let extensions, !extensions.contains(item.entry.fileExtension) { return false }
         return true
