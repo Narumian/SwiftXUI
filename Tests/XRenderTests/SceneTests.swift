@@ -229,6 +229,19 @@ private func square(_ layer: RenderLayer, color: RenderColor = .white) -> DrawCo
     #expect(abs(frame.spriteVertices[3] - 0) < 1e-4)
 }
 
+@Test func aSpriteShowsThePartOfItsTextureItNames() {
+    var scene = Scene()
+    scene.append(.sprite(SpriteCommand(texture: TextureID(7), destination: RenderRect(x: 0, y: 0, width: 100, height: 100),
+                                       source: RenderRect(x: 0.25, y: 0.5, width: 0.5, height: 0.25), layer: .background)))
+    let frame = SceneCompiler.compile(scene, canvas: RenderSize(width: 100, height: 100), framebuffer: RenderSize(width: 100, height: 100))
+    // Corners in the order drawn: top left, top right, bottom right; then top left, bottom right, bottom left.
+    let uvs = (0..<6).map { (frame.spriteVertices[$0 * 8 + 2], frame.spriteVertices[$0 * 8 + 3]) }
+    let want: [(Float, Float)] = [(0.25, 0.5), (0.75, 0.5), (0.75, 0.75), (0.25, 0.5), (0.75, 0.75), (0.25, 0.75)]
+    for (got, wanted) in zip(uvs, want) {
+        #expect(abs(got.0 - wanted.0) < 1e-5 && abs(got.1 - wanted.1) < 1e-5)
+    }
+}
+
 @Test func textUsesGlyphAtlasWhenFontBookHasTheRole() {
     let atlas = FontAtlas(
         texture: TextureID(61), atlasWidth: 256, atlasHeight: 128, pixelSize: 64,

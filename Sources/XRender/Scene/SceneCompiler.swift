@@ -814,7 +814,9 @@ public enum SceneCompiler {
             RenderPoint(x: d.x, y: d.y + d.height),
         ].map(sprite.transform.apply)
 
-        let uv = [(Float(0), Float(0)), (1, 0), (1, 1), (0, 1)]
+        let part = sprite.source ?? RenderRect(x: 0, y: 0, width: 1, height: 1)
+        let u0 = part.x, v0 = part.y, u1 = part.x + part.width, v1 = part.y + part.height
+        let uv = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
         let a = sprite.tint.alpha * sprite.opacity
         let tint = (sprite.tint.red * a, sprite.tint.green * a, sprite.tint.blue * a, a)
         let order = [0, 1, 2, 0, 2, 3]

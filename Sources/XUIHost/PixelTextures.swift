@@ -79,6 +79,6 @@ extension SceneCanvas: XUI.PixelPreviewSink {
 
 extension SceneCanvas: XUI.GPUTexturePreviewSink {
     public func drawGPUTexture(_ frame: GPUTextureFrame, in rect: XUI.Rect) {
-        builder.sprite(DynamicTextureRegistry.shared.texture(for: frame), in: rect.render, opacity: 1, layer: layer)
+        builder.sprite(DynamicTextureRegistry.shared.texture(for: frame), in: rect.render, source: frame.part?.render, opacity: 1, layer: layer)
     }
 }

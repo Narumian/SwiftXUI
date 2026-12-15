@@ -50,9 +50,13 @@ public struct GPUTextureFrame: Sendable {
     public var width: Int
     public var height: Int
     public var texture: any XExternalTexture
+    /// The part of the texture shown, in fractions of its width and height from its top left; nil shows all of it. Pictures
+    /// that share one texture each name their own part.
+    public var part: Rect?
 
-    public init(key: String, slot: Int, revision: Int, width: Int, height: Int, texture: any XExternalTexture) {
+    public init(key: String, slot: Int, revision: Int, width: Int, height: Int, texture: any XExternalTexture, part: Rect? = nil) {
         self.key = key; self.slot = slot; self.revision = revision; self.width = width; self.height = height; self.texture = texture
+        self.part = part
     }
 }
 

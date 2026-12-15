@@ -66,7 +66,7 @@ public struct ShapeCommand: Sendable, Equatable {
 
 public struct SpriteCommand: Sendable, Equatable {
     public var texture: TextureID
-    /// Sub-rectangle of the texture in pixels; `nil` uses the whole texture.
+    /// The part of the texture shown, in fractions of its width and height from its top left; `nil` shows all of it.
     public var source: RenderRect?
     /// Destination in logical space, before `transform`.
     public var destination: RenderRect
