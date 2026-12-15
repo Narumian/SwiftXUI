@@ -237,6 +237,10 @@ public final class WGPURenderer: XTextureRenderer {
     private var postBindGroup: WGPUBindGroup?
     private var sceneTextureWidth: UInt32 = 0
     private var sceneTextureHeight: UInt32 = 0
+    /// Six corners covering the target in a frame's background, laid down before a place is drawn again; and the colour
+    /// they were last written in.
+    private var backdropBuffer: WGPUBuffer?
+    private var backdropColor: RenderColor?
 
     struct LayerTarget {
         var texture: WGPUTexture
@@ -368,6 +372,7 @@ public final class WGPURenderer: XTextureRenderer {
         if let postBindGroup { wgpuBindGroupRelease(postBindGroup) }
         if let sceneView { wgpuTextureViewRelease(sceneView) }
         if let sceneTexture { wgpuTextureRelease(sceneTexture) }
+        if let backdropBuffer { wgpuBufferRelease(backdropBuffer) }
         if let postUniformBuffer { wgpuBufferRelease(postUniformBuffer) }
         if let postPipeline { wgpuRenderPipelineRelease(postPipeline) }
         if let postBindGroupLayout { wgpuBindGroupLayoutRelease(postBindGroupLayout) }
@@ -692,9 +697,36 @@ public final class WGPURenderer: XTextureRenderer {
         }
     }
 
-    private func encodeFrame(_ frame: CompiledFrame, time: Float,
-                             into surfaceView: WGPUTextureView, surfaceSize: PassSize,
-                             encoder: WGPUCommandEncoder) {
+    /// Draws `frame` into `target`, a `width`×`height` texture that is not the surface (a picture a window shows in turn
+    /// with others), and submits it. With `areas`, `target` already holds the picture of a frame this one differs from only
+    /// there, and only they are drawn again; nil draws it whole. Says whether it was submitted.
+    @discardableResult
+    public func draw(_ frame: CompiledFrame, into target: WGPUTextureView, width: UInt32, height: UInt32,
+                     areas: [PixelRect]?, time: Float = 0) -> Bool {
+        _ = ensureSpriteResources()
+        guard let encoder = wgpuDeviceCreateCommandEncoder(device, nil) else { return false }
+        defer { wgpuCommandEncoderRelease(encoder) }
+        let size = PassSize(width: width, height: height)
+        // What moves on its own, a post pass, or a background that lets what is under it through is drawn whole.
+        let simple = frame.x3d.isEmpty && frame.shaderLayers.isEmpty && frame.laserPreviews.isEmpty && frame.shaderRegions.isEmpty
+            && postIntensity * frame.postIntensity == 0 && frame.background.alpha >= 1
+        if let areas, simple {
+            prepare(frame, time: time)
+            writeBackdrop(frame.background)
+            drawScene(frame, geometry: GeometryBuffers(shapes: vertexBuffer, sprites: spriteVertexBuffer, fonts: fontVertexBuffer),
+                      into: target, targetSize: size, encoder: encoder, clear: nil, time: time, depth: 0, areas: areas)
+        } else {
+            encodeFrame(frame, time: time, into: target, surfaceSize: size, encoder: encoder)
+        }
+        guard let commandBuffer = wgpuCommandEncoderFinish(encoder, nil) else { return false }
+        var submitted: WGPUCommandBuffer? = commandBuffer
+        withUnsafePointer(to: &submitted) { wgpuQueueSubmit(queue, 1, $0) }
+        wgpuCommandBufferRelease(commandBuffer)
+        return true
+    }
+
+    /// What every frame's drawing starts from: last frame's passing resources let go, the clock moved on, its geometry uploaded.
+    private func prepare(_ frame: CompiledFrame, time: Float) {
         releaseTransientPostResources()
         releaseTransientGeometryBuffers()
         x3dDepthInfo = nil
@@ -702,6 +734,12 @@ public final class WGPURenderer: XTextureRenderer {
         _ = upload(frame.shapeVertices, into: &vertexBuffer, capacity: &vertexBufferCapacity, held: &heldShapeVertices)
         _ = upload(frame.spriteVertices, into: &spriteVertexBuffer, capacity: &spriteVertexBufferCapacity, held: &heldSpriteVertices)
         _ = upload(frame.fontVertices, into: &fontVertexBuffer, capacity: &fontVertexBufferCapacity, held: &heldFontVertices)
+    }
+
+    private func encodeFrame(_ frame: CompiledFrame, time: Float,
+                             into surfaceView: WGPUTextureView, surfaceSize: PassSize,
+                             encoder: WGPUCommandEncoder) {
+        prepare(frame, time: time)
 
         let effectiveIntensity = postIntensity * frame.postIntensity
         let usePost = (effectiveIntensity > 0 || !frame.shaderRegions.isEmpty || !frame.shaderLayers.isEmpty || !frame.x3d.isEmpty)
@@ -861,7 +899,7 @@ public final class WGPURenderer: XTextureRenderer {
 
     /// `wgpuBufferMapAsync` made synchronous: poll the device until the map
     /// callback fires.
-    private func mapSync(_ buffer: WGPUBuffer, size: Int) -> Bool {
+    func mapSync(_ buffer: WGPUBuffer, size: Int) -> Bool {
         let box = MapBox()
         var info = WGPUBufferMapCallbackInfo()
         info.mode = WGPUCallbackMode_AllowProcessEvents
@@ -889,7 +927,8 @@ public final class WGPURenderer: XTextureRenderer {
         encoder: WGPUCommandEncoder,
         clear: RenderColor?,
         time: Float,
-        depth: Int
+        depth: Int,
+        areas: [PixelRect]? = nil
     ) {
         let stride = MemoryLayout<Float>.stride
         func beginPass(load: Bool) -> WGPURenderPassEncoder? {
@@ -903,111 +942,151 @@ public final class WGPURenderer: XTextureRenderer {
                 r: Double(clearColor.red), g: Double(clearColor.green),
                 b: Double(clearColor.blue), a: Double(clearColor.alpha)
             )
+            // Named so a GPU trace tells the passes apart.
+            let name = depth > 0 ? "scene: a layer" : areas == nil ? "scene: whole" : "scene: places drawn again"
             return withUnsafePointer(to: &attachment) { attachmentPointer in
-                var descriptor = WGPURenderPassDescriptor()
-                descriptor.colorAttachmentCount = 1
-                descriptor.colorAttachments = attachmentPointer
-                return wgpuCommandEncoderBeginRenderPass(encoder, &descriptor)
+                withWGPUString(name) { label in
+                    var descriptor = WGPURenderPassDescriptor()
+                    descriptor.label = label
+                    descriptor.colorAttachmentCount = 1
+                    descriptor.colorAttachments = attachmentPointer
+                    return wgpuCommandEncoderBeginRenderPass(encoder, &descriptor)
+                }
             }
         }
         var pass = beginPass(load: clear == nil)
         guard pass != nil else { return }
-        for draw in frame.draws {
-            guard let activePass = pass else { return }
-            switch draw {
-            case .shapes(let range, let scissor):
-                guard let vertexBuffer = geometry.shapes, !range.isEmpty else { continue }
+        // Each place drawn again: its backdrop, then every draw cut to it. Nil: the whole target once.
+        let places: [PixelRect?] = areas.map { $0.map { Optional($0) } } ?? [nil]
+        for place in places {
+            if let place, let activePass = pass, let backdropBuffer {
                 wgpuRenderPassEncoderSetPipeline(activePass, pipeline)
-                wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, vertexBuffer,
-                    UInt64(range.lowerBound * 6 * stride), UInt64(range.count * 6 * stride))
-                applyScissor(activePass, scissor, in: targetSize)
-                wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
-            case .lines(let range, let scissor):
-                guard let vertexBuffer = geometry.shapes, !range.isEmpty else { continue }
-                if linePipeline == nil {
-                    linePipeline = Self.makePipeline(device: device, shader: shader, format: surfaceFormat, topology: WGPUPrimitiveTopology_LineList)
+                wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, backdropBuffer, 0, UInt64(36 * stride))
+                applyScissor(activePass, place, in: targetSize)
+                wgpuRenderPassEncoderDraw(activePass, 6, 1, 0, 0)
+            }
+            /// The draw's own scissor cut to the place; nil when nothing of it is left.
+            func cut(_ scissor: PixelRect?) -> PixelRect?? {
+                guard let place else { return .some(scissor) }
+                guard let scissor else { return .some(place) }
+                let x0 = max(place.x, scissor.x), y0 = max(place.y, scissor.y)
+                let x1 = min(place.x + place.width, scissor.x + scissor.width), y1 = min(place.y + place.height, scissor.y + scissor.height)
+                return x0 < x1 && y0 < y1 ? .some(PixelRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)) : nil
+            }
+            for draw in frame.draws {
+                guard let activePass = pass else { return }
+                switch draw {
+                case .shapes(let range, let scissor):
+                    guard let vertexBuffer = geometry.shapes, !range.isEmpty, let scissor = cut(scissor) else { continue }
+                    wgpuRenderPassEncoderSetPipeline(activePass, pipeline)
+                    wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, vertexBuffer,
+                        UInt64(range.lowerBound * 6 * stride), UInt64(range.count * 6 * stride))
+                    applyScissor(activePass, scissor, in: targetSize)
+                    wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
+                case .lines(let range, let scissor):
+                    guard let vertexBuffer = geometry.shapes, !range.isEmpty, let scissor = cut(scissor) else { continue }
+                    if linePipeline == nil {
+                        linePipeline = Self.makePipeline(device: device, shader: shader, format: surfaceFormat, topology: WGPUPrimitiveTopology_LineList)
+                    }
+                    guard let linePipeline else { continue }
+                    wgpuRenderPassEncoderSetPipeline(activePass, linePipeline)
+                    wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, vertexBuffer,
+                        UInt64(range.lowerBound * 6 * stride), UInt64(range.count * 6 * stride))
+                    applyScissor(activePass, scissor, in: targetSize)
+                    wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
+                case .sprite(let textureID, let range, let scissor):
+                    guard let spritePipeline, let spriteVertexBuffer = geometry.sprites, !range.isEmpty,
+                          let record = textures[textureID.rawValue], let scissor = cut(scissor) else { continue }
+                    wgpuRenderPassEncoderSetPipeline(activePass, spritePipeline)
+                    wgpuRenderPassEncoderSetBindGroup(activePass, 0, record.bindGroup, 0, nil)
+                    wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, spriteVertexBuffer,
+                        UInt64(range.lowerBound * 8 * stride), UInt64(range.count * 8 * stride))
+                    applyScissor(activePass, scissor, in: targetSize)
+                    wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
+                case .laserPreview(let index):
+                    guard frame.laserPreviews.indices.contains(index),
+                          let activePass = pass,
+                          let gpu = ensureLaserPreviewBuffers(index, frame.laserPreviews[index],
+                              targetSize: targetSize, transient: depth > 0),
+                          ensureLaserPreviewPipeline() else { continue }
+                    wgpuRenderPassEncoderSetPipeline(activePass, laserPreviewPipeline)
+                    wgpuRenderPassEncoderSetBindGroup(activePass, 0, gpu.bindGroup, 0, nil)
+                    wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, gpu.instance, 0, UInt64(gpu.instanceCapacity))
+                    wgpuRenderPassEncoderSetVertexBuffer(activePass, 1, gpu.ranges, 0, UInt64(gpu.rangeCapacity))
+                    applyScissor(activePass, frame.laserPreviews[index].clip, in: targetSize)
+                    let shapes = frame.laserPreviews[index].shapes
+                    var batchStart = 0
+                    while batchStart < shapes.count {
+                        let count = shapes[batchStart].range.count
+                        var batchEnd = batchStart + 1
+                        while batchEnd < shapes.count && shapes[batchEnd].range.count == count { batchEnd += 1 }
+                        // a one-vertex shape draws as a four-vertex cross, longer ones as a line per pair and a last pair of their own
+                        // (which only shows when the shape ends on a rest, see the shader)
+                        let vertexCount = count >= 2 ? count * 2 : 4
+                        wgpuRenderPassEncoderDraw(activePass, UInt32(vertexCount),
+                            UInt32(batchEnd - batchStart), 0, UInt32(batchStart))
+                        batchStart = batchEnd
+                    }
+                case .font(let textureID, let range, let scissor):
+                    guard let fontPipeline, let fontVertexBuffer = geometry.fonts, !range.isEmpty,
+                          let record = textures[textureID.rawValue], let scissor = cut(scissor) else { continue }
+                    wgpuRenderPassEncoderSetPipeline(activePass, fontPipeline)
+                    wgpuRenderPassEncoderSetBindGroup(activePass, 0, record.bindGroup, 0, nil)
+                    wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, fontVertexBuffer,
+                        UInt64(range.lowerBound * 14 * stride), UInt64(range.count * 14 * stride))
+                    applyScissor(activePass, scissor, in: targetSize)
+                    wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
+                case .material:
+                    // The command path preserves material order now. Execution
+                    // belongs to the forthcoming XUI-native material renderer.
+                    continue
+                case .x3d(let index):
+                    guard frame.x3d.indices.contains(index), frame.x3d[index].drawsAnything, let activePass = pass else { continue }
+                    wgpuRenderPassEncoderEnd(activePass)
+                    pass = nil
+                    encodeX3D(frame.x3d[index], parent: targetView, parentSize: targetSize, encoder: encoder, depth: depth)
+                    pass = beginPass(load: true)
+                    guard pass != nil else { return }
+                case .shaderLayer(let index):
+                    guard frame.shaderLayers.indices.contains(index), let activePass = pass else { continue }
+                    wgpuRenderPassEncoderEnd(activePass)
+                    pass = nil
+                    let layer = frame.shaderLayers[index]
+                    guard let target = ensureShaderLayerTarget(at: depth) else { return }
+                    let layerGeometry = makeTransientGeometryBuffers(for: layer.frame)
+                    let outerDepth = x3dDepthInfo
+                    x3dDepthInfo = nil
+                    drawScene(layer.frame, geometry: layerGeometry, into: target.view, targetSize: configuredSize,
+                              encoder: encoder, clear: RenderColor(0, 0, 0, 0), time: time, depth: depth + 1)
+                    runLayerPost(into: targetView, targetSize: targetSize, sourceView: target.view, time: time,
+                                 layer: layer, encoder: encoder)
+                    x3dDepthInfo = x3dDepthInfo ?? outerDepth
+                    pass = beginPass(load: true)
+                    guard pass != nil else { return }
                 }
-                guard let linePipeline else { continue }
-                wgpuRenderPassEncoderSetPipeline(activePass, linePipeline)
-                wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, vertexBuffer,
-                    UInt64(range.lowerBound * 6 * stride), UInt64(range.count * 6 * stride))
-                applyScissor(activePass, scissor, in: targetSize)
-                wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
-            case .sprite(let textureID, let range, let scissor):
-                guard let spritePipeline, let spriteVertexBuffer = geometry.sprites, !range.isEmpty,
-                      let record = textures[textureID.rawValue] else { continue }
-                wgpuRenderPassEncoderSetPipeline(activePass, spritePipeline)
-                wgpuRenderPassEncoderSetBindGroup(activePass, 0, record.bindGroup, 0, nil)
-                wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, spriteVertexBuffer,
-                    UInt64(range.lowerBound * 8 * stride), UInt64(range.count * 8 * stride))
-                applyScissor(activePass, scissor, in: targetSize)
-                wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
-            case .laserPreview(let index):
-                guard frame.laserPreviews.indices.contains(index),
-                      let activePass = pass,
-                      let gpu = ensureLaserPreviewBuffers(index, frame.laserPreviews[index],
-                          targetSize: targetSize, transient: depth > 0),
-                      ensureLaserPreviewPipeline() else { continue }
-                wgpuRenderPassEncoderSetPipeline(activePass, laserPreviewPipeline)
-                wgpuRenderPassEncoderSetBindGroup(activePass, 0, gpu.bindGroup, 0, nil)
-                wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, gpu.instance, 0, UInt64(gpu.instanceCapacity))
-                wgpuRenderPassEncoderSetVertexBuffer(activePass, 1, gpu.ranges, 0, UInt64(gpu.rangeCapacity))
-                applyScissor(activePass, frame.laserPreviews[index].clip, in: targetSize)
-                let shapes = frame.laserPreviews[index].shapes
-                var batchStart = 0
-                while batchStart < shapes.count {
-                    let count = shapes[batchStart].range.count
-                    var batchEnd = batchStart + 1
-                    while batchEnd < shapes.count && shapes[batchEnd].range.count == count { batchEnd += 1 }
-                    // a one-vertex shape draws as a four-vertex cross, longer ones as a line per pair and a last pair of their own
-                    // (which only shows when the shape ends on a rest, see the shader)
-                    let vertexCount = count >= 2 ? count * 2 : 4
-                    wgpuRenderPassEncoderDraw(activePass, UInt32(vertexCount),
-                        UInt32(batchEnd - batchStart), 0, UInt32(batchStart))
-                    batchStart = batchEnd
-                }
-            case .font(let textureID, let range, let scissor):
-                guard let fontPipeline, let fontVertexBuffer = geometry.fonts, !range.isEmpty,
-                      let record = textures[textureID.rawValue] else { continue }
-                wgpuRenderPassEncoderSetPipeline(activePass, fontPipeline)
-                wgpuRenderPassEncoderSetBindGroup(activePass, 0, record.bindGroup, 0, nil)
-                wgpuRenderPassEncoderSetVertexBuffer(activePass, 0, fontVertexBuffer,
-                    UInt64(range.lowerBound * 14 * stride), UInt64(range.count * 14 * stride))
-                applyScissor(activePass, scissor, in: targetSize)
-                wgpuRenderPassEncoderDraw(activePass, UInt32(range.count), 1, 0, 0)
-            case .material:
-                // The command path preserves material order now. Execution
-                // belongs to the forthcoming XUI-native material renderer.
-                continue
-            case .x3d(let index):
-                guard frame.x3d.indices.contains(index), frame.x3d[index].drawsAnything, let activePass = pass else { continue }
-                wgpuRenderPassEncoderEnd(activePass)
-                pass = nil
-                encodeX3D(frame.x3d[index], parent: targetView, parentSize: targetSize, encoder: encoder, depth: depth)
-                pass = beginPass(load: true)
-                guard pass != nil else { return }
-            case .shaderLayer(let index):
-                guard frame.shaderLayers.indices.contains(index), let activePass = pass else { continue }
-                wgpuRenderPassEncoderEnd(activePass)
-                pass = nil
-                let layer = frame.shaderLayers[index]
-                guard let target = ensureShaderLayerTarget(at: depth) else { return }
-                let layerGeometry = makeTransientGeometryBuffers(for: layer.frame)
-                let outerDepth = x3dDepthInfo
-                x3dDepthInfo = nil
-                drawScene(layer.frame, geometry: layerGeometry, into: target.view, targetSize: configuredSize,
-                          encoder: encoder, clear: RenderColor(0, 0, 0, 0), time: time, depth: depth + 1)
-                runLayerPost(into: targetView, targetSize: targetSize, sourceView: target.view, time: time,
-                             layer: layer, encoder: encoder)
-                x3dDepthInfo = x3dDepthInfo ?? outerDepth
-                pass = beginPass(load: true)
-                guard pass != nil else { return }
             }
         }
         if let pass {
             wgpuRenderPassEncoderEnd(pass)
             wgpuRenderPassEncoderRelease(pass)
         }
+    }
+
+    /// The backdrop in `color`, written only when it changes.
+    private func writeBackdrop(_ color: RenderColor) {
+        let stride = MemoryLayout<Float>.stride
+        if backdropBuffer == nil {
+            var descriptor = WGPUBufferDescriptor()
+            descriptor.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst
+            descriptor.size = UInt64(36 * stride)
+            backdropBuffer = wgpuDeviceCreateBuffer(device, &descriptor)
+            backdropColor = nil
+        }
+        guard let backdropBuffer, backdropColor != color else { return }
+        backdropColor = color
+        let corners: [(Float, Float)] = [(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)]
+        let floats = corners.flatMap { [$0.0, $0.1, color.red, color.green, color.blue, color.alpha] }
+        floats.withUnsafeBytes { wgpuQueueWriteBuffer(queue, backdropBuffer, 0, $0.baseAddress, $0.count) }
     }
 
     private func runPost(

@@ -30,6 +30,9 @@ public struct CompiledFrame: Sendable, Equatable {
     public var framebufferHeight: UInt32 = 0
     public var background: RenderColor
     public var postIntensity: Float
+    /// Where it differs from the frame drawn before it, in framebuffer pixels: over a picture kept of that frame only these
+    /// places are drawn again. Nil: all of it.
+    public var areas: [PixelRect]?
 
     public init(
         shapeVertices: [Float] = [],
@@ -264,6 +267,14 @@ struct Letterbox {
         return SIMD4(x, y, w, h)
     }
 
+    /// Every pixel the rect touches, inside the framebuffer.
+    func coveringPixels(_ rect: RenderRect) -> PixelRect {
+        let exact = exactPixels(rect)
+        let x0 = min(max(exact.x.rounded(.down), 0), fb.width), y0 = min(max(exact.y.rounded(.down), 0), fb.height)
+        let x1 = min(max((exact.x + exact.z).rounded(.up), 0), fb.width), y1 = min(max((exact.y + exact.w).rounded(.up), 0), fb.height)
+        return PixelRect(x: UInt32(x0), y: UInt32(y0), width: UInt32(max(x1 - x0, 0)), height: UInt32(max(y1 - y0, 0)))
+    }
+
     /// The part of the rect that lies inside the framebuffer.
     func visiblePixels(_ rect: RenderRect) -> PixelRect {
         let exact = exactPixels(rect)
@@ -392,7 +403,8 @@ public enum SceneCompiler {
         fit: Bool = true,
         fonts: FontBook? = nil,
         shapeCache: SceneShapeCache? = nil,
-        textCache: SceneTextCache? = nil
+        textCache: SceneTextCache? = nil,
+        change: SceneChange = .all
     ) -> CompiledFrame {
         var frame = CompiledFrame(background: scene.background, postIntensity: scene.postIntensity)
         if framebuffer.width.isFinite, framebuffer.height.isFinite, framebuffer.width >= 1, framebuffer.height >= 1 {
@@ -412,6 +424,11 @@ public enum SceneCompiler {
         }
         frame.shaderRegions = scene.shaderRegions.map {
             CompiledShaderRegion(rect: box.pixels($0.rect), shader: $0.shader)
+        }
+        switch change {
+        case .all: frame.areas = nil
+        case .none: frame.areas = []
+        case .areas(let areas): frame.areas = Self.areas(areas.map(box.coveringPixels), within: frame.framebufferWidth, frame.framebufferHeight)
         }
 
         // Commands are already emitted in paint order. XUI walks a view
@@ -777,5 +794,48 @@ public enum SceneCompiler {
             dst.append(uv[idx].0); dst.append(uv[idx].1)
             dst.append(tint.0); dst.append(tint.1); dst.append(tint.2); dst.append(tint.3)
         }
+    }
+}
+
+extension SceneCompiler {
+    /// At most this many rectangles are drawn again in a frame: each draws the whole list of draws once more, cut to it.
+    static let areaLimit = 4
+
+    /// `rects` gathered into a few that cover them all: ones that touch become one, then the two whose joining adds least
+    /// until there are few enough. Nil (all of it) once they cover more than half the framebuffer.
+    static func areas(_ rects: [PixelRect], within width: UInt32, _ height: UInt32) -> [PixelRect]? {
+        func area(_ r: PixelRect) -> UInt64 { UInt64(r.width) * UInt64(r.height) }
+        func join(_ a: PixelRect, _ b: PixelRect) -> PixelRect {
+            let x0 = min(a.x, b.x), y0 = min(a.y, b.y)
+            let x1 = max(a.x + a.width, b.x + b.width), y1 = max(a.y + a.height, b.y + b.height)
+            return PixelRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+        }
+        func touch(_ a: PixelRect, _ b: PixelRect) -> Bool {
+            a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height
+        }
+        var kept = rects.filter { $0.width > 0 && $0.height > 0 }
+        var joined = true
+        while joined {
+            joined = false
+            outer: for i in kept.indices {
+                for j in kept.indices where j > i && touch(kept[i], kept[j]) {
+                    kept[i] = join(kept[i], kept[j]); kept.remove(at: j); joined = true
+                    break outer
+                }
+            }
+        }
+        while kept.count > areaLimit {
+            var best = (i: 0, j: 1, added: Int64.max)
+            for i in kept.indices {
+                for j in kept.indices where j > i {
+                    // Joined ones can overlap others, so this can be below nothing.
+                    let added = Int64(area(join(kept[i], kept[j]))) - Int64(area(kept[i])) - Int64(area(kept[j]))
+                    if added < best.added { best = (i, j, added) }
+                }
+            }
+            kept[best.i] = join(kept[best.i], kept[best.j]); kept.remove(at: best.j)
+        }
+        let covered = kept.reduce(UInt64(0)) { $0 + area($1) }
+        return covered * 2 > UInt64(width) * UInt64(height) ? nil : kept
     }
 }
