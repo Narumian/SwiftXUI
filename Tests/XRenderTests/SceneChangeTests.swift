@@ -48,4 +48,20 @@ final class SceneChangeTests: XCTestCase {
         XCTAssertEqual(change.fraction(of: RenderSize(width: 64, height: 64)), 4.0 / 64, accuracy: 0.0001)
         XCTAssertEqual(SceneChange.all.fraction(of: RenderSize(width: 64, height: 64)), 1)
     }
+
+    func testTheFractionCountsEachCoveredSquareOnceWhereAreasOverlap() {
+        let canvas = RenderSize(width: 200, height: 120)
+        let areas = [RenderRect(x: 3, y: 5, width: 50, height: 40), RenderRect(x: 30, y: 20, width: 60, height: 70),
+                     RenderRect(x: 30, y: 20, width: 10, height: 10), RenderRect(x: 150, y: 100, width: 80, height: 80),
+                     RenderRect(x: -20, y: -20, width: 30, height: 30)]
+        // Square by square, as the count stood before.
+        var covered = Set<Int>()
+        for area in areas {
+            let x0 = max(0, Int(area.x / 8)), x1 = min(25, Int(((area.x + area.width) / 8).rounded(.up)))
+            let y0 = max(0, Int(area.y / 8)), y1 = min(15, Int(((area.y + area.height) / 8).rounded(.up)))
+            guard x0 < x1, y0 < y1 else { continue }
+            for y in y0..<y1 { for x in x0..<x1 { covered.insert(y * 25 + x) } }
+        }
+        XCTAssertEqual(SceneChange.areas(areas).fraction(of: canvas), Double(covered.count) / Double(25 * 15), accuracy: 1e-12)
+    }
 }
