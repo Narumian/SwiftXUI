@@ -68,67 +68,70 @@ final class LayoutNode {
         didSet { staticDrawingCache = nil }
     }
     var drawIsStatic = false
+    /// Nothing but a frame, children and perhaps a drawing: none of what follows was ever set. Painting walks past such a
+    /// node without looking at each.
+    private(set) var plain = true
     var staticDrawingCache: AnyObject?
     /// Named-rect export set by `.anchor(_:)`.
-    var anchor: AnchorID?
+    var anchor: AnchorID? { didSet { plain = false } }
     /// Hit-region payload set by `.region(_:)` / `.onTapGesture(_:)`.
-    var region: AnyHashable?
+    var region: AnyHashable? { didSet { plain = false } }
     /// Semantic action target set by `.control(_:)`.
-    var control: XControl?
+    var control: XControl? { didSet { plain = false } }
     /// Tap action set by `.onTapGesture { ... }`.
-    var tapGesture: (() -> Void)?
-    var tapGestureID: String?
-    var tapGestureLabel: String?
+    var tapGesture: (() -> Void)? { didSet { plain = false } }
+    var tapGestureID: String? { didSet { plain = false } }
+    var tapGestureLabel: String? { didSet { plain = false } }
     /// The help tag `.toolTip(_:)` attaches to this frame; the host draws it by the pointer after a short rest.
-    var toolTip: String?
+    var toolTip: String? { didSet { plain = false } }
     /// What a press does here while Option is held (`.optionHint(_:)`): shown by the pointer as soon as Option is down.
-    var optionHint: String?
+    var optionHint: String? { didSet { plain = false } }
     /// Drag gesture registered by `.gesture(DragGesture(...))`.
-    var dragGesture: DragGesture?
+    var dragGesture: DragGesture? { didSet { plain = false } }
     /// Wheel and trackpad scrolling of this node (a scroll view's or a lazy grid's), along `axis`.
-    var scrollRegion: (axis: Axis, action: @Sendable (Double) -> Void)?
+    var scrollRegion: (axis: Axis, action: @Sendable (Double) -> Void)? { didSet { plain = false } }
     /// Long-press gesture registered by `.gesture(LongPressGesture(...))`.
-    var longPressGesture: LongPressGesture?
+    var longPressGesture: LongPressGesture? { didSet { plain = false } }
     /// Press gesture registered by `.gesture(PressGesture())`.
-    var pressGesture: PressGesture?
+    var pressGesture: PressGesture? { didSet { plain = false } }
     /// Registered by `.draggable`, `.dropDestination` and `.contextMenu`.
-    var dragSource: DragSourceSpec?
-    var dropTarget: DropTargetSpec?
-    var contextMenu: ContextMenuSpec?
+    var dragSource: DragSourceSpec? { didSet { plain = false } }
+    var dropTarget: DropTargetSpec? { didSet { plain = false } }
+    var contextMenu: ContextMenuSpec? { didSet { plain = false } }
     /// Registered by `.keyboardShortcut`.
-    var shortcut: ShortcutSpec?
+    var shortcut: ShortcutSpec? { didSet { plain = false } }
     /// Register `tapGesture` after the children so anything inside wins the
     /// first-match hit test (a scrim behind a sheet's content).
-    var tapGestureAfterChildren = false
+    var tapGestureAfterChildren = false { didSet { plain = false } }
     /// This subtree paints but contributes no regions, controls or taps (the
     /// screen behind a presented sheet).
-    var blocksInput = false
+    var blocksInput = false { didSet { plain = false } }
     /// This node is painted over its siblings and takes the pointer before them (a pinned row over the rows under it).
     /// The parent says `floorsLiftedInput`.
-    var liftsInput = false
-    var floorsLiftedInput = false
+    var liftsInput = false { didSet { plain = false } }
+    var floorsLiftedInput = false { didSet { plain = false } }
     /// Set by `.midiLearnTarget`: in learn mode an overlay takes this node's place for the pointer.
-    var midiLearn: MIDILearnTarget?
+    var midiLearn: MIDILearnTarget? { didSet { plain = false } }
     /// Set by `.midiLearnPassthrough`: this subtree keeps its input while learn mode is on.
-    var midiLearnPassthrough = false
+    var midiLearnPassthrough = false { didSet { plain = false } }
     /// Every control in this subtree reports this focus scope.
-    var focusScopeOverride: FocusScopeID?
+    var focusScopeOverride: FocusScopeID? { didSet { plain = false } }
     /// `Spacer` marker. A stack treats such a child as flexible on its own main
     /// axis (`[spacerMinLength, ∞]`) and zero on the cross axis.
     var isSpacer = false
     var spacerMinLength: Double = 0
     /// Render-only transform scoped to this node's subtree (`.transform(_:)`).
-    var transform: XTransform?
+    var transform: XTransform? { didSet { plain = false } }
     /// Render-only transform that depends on this node's resolved frame
     /// (`.rotationEffect(_, anchor:)`, `.scaleEffect(anchor:)`).
-    var transformInFrame: ((Rect) -> XTransform)?
+    var transformInFrame: ((Rect) -> XTransform)? { didSet { plain = false } }
     /// Shader applied to this node's rendered subtree. Like transforms, this
     /// never affects measurement or placement.
-    var shader: AnyShader?
+    var shader: AnyShader? { didSet { plain = false } }
     /// Render-only clipping scoped to this node's resolved frame.
-    var clipsToBounds = false
+    var clipsToBounds = false { didSet { plain = false } }
     /// Updates this viewport's stored offset after directional focus navigation.
-    var scrollFocusOffset: (@Sendable (Double) -> Void)?
+    var scrollFocusOffset: (@Sendable (Double) -> Void)? { didSet { plain = false } }
     /// Content that can only be built once the node's resolved frame is known
     /// (`GeometryReader`). The engine runs this during `place`.
     var lazyChildren: (@XUIActor (Rect, LayoutContext) async -> [LayoutNode])?

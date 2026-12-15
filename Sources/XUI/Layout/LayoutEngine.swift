@@ -29,6 +29,11 @@ enum LayoutEngine {
     /// Paint the tree and collect anchors / regions. Parent paints before its
     /// children, so children land on top.
     static func render(_ node: LayoutNode, into context: RenderContext) {
+        if node.plain {
+            if let draw = node.draw { paint(node, draw, into: context) }
+            for child in node.children { render(child, into: context) }
+            return
+        }
         let liftMark = node.liftsInput && !context.inputFloors.isEmpty ? context.inputMark() : nil
         if node.blocksInput { context.inputSuspendedDepth += 1 }
         if node.midiLearnPassthrough { context.learnPassthroughDepth += 1 }
@@ -64,18 +69,7 @@ enum LayoutEngine {
         let transformed = transform.map { !$0.isIdentity } ?? false
         if transformed { context.canvas.pushTransform(transform!) }
         if node.clipsToBounds { context.canvas.pushClip(node.frame) }
-        if let draw = node.draw {
-            let drawStart = XViewProfiler.start()
-            if node.drawIsStatic, let sink = context.canvas as? any StaticDrawingSink {
-                let frame = node.frame
-                sink.drawStatic(cache: &node.staticDrawingCache, frame: frame) {
-                    draw(frame, context)
-                }
-            } else {
-                draw(node.frame, context)
-            }
-            if drawStart != 0 { XViewProfiler.record("draw", type: String(reflecting: type(of: node.layout)), startedAt: drawStart) }
-        }
+        if let draw = node.draw { paint(node, draw, into: context) }
         if node.floorsLiftedInput { context.inputFloors.append(context.inputMark()) }
         let focusViewport = node.scrollFocusOffset.flatMap { setOffset in
             node.children.first.map { FocusViewport(rect: node.frame, content: $0.frame, setOffset: setOffset) }
@@ -113,5 +107,18 @@ enum LayoutEngine {
         }
         if node.clipsToBounds { context.canvas.popClip() }
         if transformed { context.canvas.popTransform() }
+    }
+
+    private static func paint(_ node: LayoutNode, _ draw: (Rect, RenderContext) -> Void, into context: RenderContext) {
+        let drawStart = XViewProfiler.start()
+        if node.drawIsStatic, let sink = context.canvas as? any StaticDrawingSink {
+            let frame = node.frame
+            sink.drawStatic(cache: &node.staticDrawingCache, frame: frame) {
+                draw(frame, context)
+            }
+        } else {
+            draw(node.frame, context)
+        }
+        if drawStart != 0 { XViewProfiler.record("draw", type: String(reflecting: type(of: node.layout)), startedAt: drawStart) }
     }
 }
