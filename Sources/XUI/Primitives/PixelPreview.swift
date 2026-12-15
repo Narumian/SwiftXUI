@@ -45,12 +45,14 @@ public struct GPUTextureFrame: Sendable {
     /// Names the place that shows it: a canvas keeps one texture id for each key and slot.
     public var key: String
     public var slot: Int
+    /// Counts up each time the texture is drawn anew, so whoever shows it knows its contents changed though it is the same texture.
+    public var revision: Int
     public var width: Int
     public var height: Int
     public var texture: any XExternalTexture
 
-    public init(key: String, slot: Int, width: Int, height: Int, texture: any XExternalTexture) {
-        self.key = key; self.slot = slot; self.width = width; self.height = height; self.texture = texture
+    public init(key: String, slot: Int, revision: Int, width: Int, height: Int, texture: any XExternalTexture) {
+        self.key = key; self.slot = slot; self.revision = revision; self.width = width; self.height = height; self.texture = texture
     }
 }
 

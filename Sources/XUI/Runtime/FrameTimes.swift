@@ -14,6 +14,8 @@ public final class FrameTimes: @unchecked Sendable {
         public var worst: Double
         /// How many times it was measured in the last second (a part that runs only when something changes runs seldom).
         public var count: Int
+        /// What `average` and `worst` count: milliseconds, unless the part was recorded as something else.
+        public var unit = "ms"
     }
     public struct Loop: Equatable, Sendable {
         public var name: String
@@ -37,6 +39,7 @@ public final class FrameTimes: @unchecked Sendable {
     private let lock = NSLock()
     private var parts: [String: [Sample]] = [:]
     private var order: [String] = []
+    private var units: [String: String] = [:]
     private var lines: [String: Line] = [:]
     private let clock: @Sendable () -> Double
 
@@ -47,11 +50,15 @@ public final class FrameTimes: @unchecked Sendable {
     public static let lateWindow = 10.0
 
     /// Says how long a part took this time.
-    public func record(_ part: String, milliseconds: Double) {
+    public func record(_ part: String, milliseconds: Double) { record(part, value: milliseconds, unit: nil) }
+
+    /// Says how much of something a part came to this time, counted in `unit` (such as "%").
+    public func record(_ part: String, value: Double, unit: String?) {
         let now = clock()
         lock.withLock {
+            if let unit { units[part] = unit }
             if parts[part] == nil { order.append(part) }
-            parts[part, default: []].append(Sample(at: now, value: milliseconds))
+            parts[part, default: []].append(Sample(at: now, value: value))
             parts[part]!.removeAll { now - $0.at > Self.window }
         }
     }
@@ -110,7 +117,7 @@ public final class FrameTimes: @unchecked Sendable {
                     let samples = (parts[key] ?? []).filter { now - $0.at <= Self.window }
                     guard !samples.isEmpty else { continue }
                     report.parts.append(Part(name: key, average: samples.reduce(0) { $0 + $1.value } / Double(samples.count),
-                                             worst: samples.map(\.value).max() ?? 0, count: samples.count))
+                                             worst: samples.map(\.value).max() ?? 0, count: samples.count, unit: units[key] ?? "ms"))
                 }
             }
             return report
@@ -124,7 +131,7 @@ public final class FrameTimes: @unchecked Sendable {
             String(format: "%@: %.0f fps of %.0f, worst gap %.1f ms, %d late in %.0f s", $0.name, $0.fps, $0.wants, $0.worstGap, $0.late, Self.lateWindow)
         }
         let parts = report.parts.map {
-            String(format: "%@: %.2f ms, worst %.2f ms (%d×)", $0.name, $0.average, $0.worst, $0.count)
+            String(format: "%@: %.2f %@, worst %.2f %@ (%d×)", $0.name, $0.average, $0.unit, $0.worst, $0.unit, $0.count)
         }
         return (loops + parts).joined(separator: "\n")
     }

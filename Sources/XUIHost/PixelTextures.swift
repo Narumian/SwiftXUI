@@ -35,21 +35,32 @@ final class DynamicTextureRegistry: @unchecked Sendable {
         }
     }
 
-    private struct ExternalEntry { var id: TextureID; var texture: any XExternalTexture }
+    private struct ExternalEntry { var id: TextureID; var texture: any XExternalTexture; var revision: Int }
+    /// The textures drawn anew in place since the last `takeRefreshed`: nothing was uploaded, but what shows them changed.
+    private var refreshed: Set<TextureID> = []
     private var externals: [String: ExternalEntry] = [:]
 
     /// The id that names `frame`'s texture; the first time a slot shows a texture (or a new one) it is handed to the renderer.
     func texture(for frame: GPUTextureFrame) -> TextureID {
         lock.withLock {
             let name = "\(frame.key)#\(frame.slot)"
-            if let known = externals[name], known.texture === frame.texture { return known.id }
+            if let known = externals[name], known.texture === frame.texture {
+                if known.revision != frame.revision { refreshed.insert(known.id); externals[name]?.revision = frame.revision }
+                return known.id
+            }
             let id = externals[name]?.id ?? { defer { next += 1 }; return TextureID(next) }()
-            externals[name] = ExternalEntry(id: id, texture: frame.texture)
+            externals[name] = ExternalEntry(id: id, texture: frame.texture, revision: frame.revision)
             pending.append(.adopt(id: id, texture: frame.texture))
             return id
         }
     }
 
+    func takeRefreshed() -> Set<TextureID> {
+        lock.withLock {
+            defer { refreshed.removeAll(keepingCapacity: true) }
+            return refreshed
+        }
+    }
     func takePending() -> [XUIFontTextureUpdate] {
         lock.withLock {
             let updates = pending

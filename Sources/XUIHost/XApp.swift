@@ -125,6 +125,16 @@ public final class XAppSession<App: XApp> {
         return updates
     }
 
+    /// What `after` changes of the screen from `before`, the scene drawn last, with `updates` (from
+    /// `takeFontTextureUpdates`) giving textures new contents in between. Text is measured as this session's fonts draw it.
+    public func change(from before: Scene?, to after: Scene, updates: [XUIFontTextureUpdate]) -> SceneChange {
+        let fonts = host.fonts
+        let refreshed = Set(updates.map(\.id)).union(DynamicTextureRegistry.shared.takeRefreshed())
+        return SceneChange.between(before, after, refreshed: refreshed) { text in
+            fonts?[text.font]?.width(text.string, textScale: text.scale) ?? TextMesher.width(text.string, scale: text.scale)
+        }
+    }
+
     @discardableResult
     public func pointer(_ event: PointerEvent) -> Bool {
         guard let lastFrame else { return false }

@@ -6,6 +6,13 @@ public enum XUIFontTextureUpdate: Sendable {
     case update(id: TextureID, rgba: [UInt8], y: Int, width: Int, height: Int)
     case adopt(id: TextureID, texture: any XExternalTexture)
 
+    /// The texture it gives contents to.
+    public var id: TextureID {
+        switch self {
+        case .create(let id, _, _, _), .update(let id, _, _, _, _), .adopt(let id, _): id
+        }
+    }
+
     public func apply(to renderer: any XTextureRenderer) {
         switch self {
         case let .create(id, rgba, width, height):
