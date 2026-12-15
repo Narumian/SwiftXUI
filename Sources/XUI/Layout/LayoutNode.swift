@@ -71,6 +71,9 @@ final class LayoutNode {
     /// Nothing but a frame, children and perhaps a drawing: none of what follows was ever set. Painting walks past such a
     /// node without looking at each.
     private(set) var plain = true
+    /// The subtree's painting is kept on this node while it stands as placed (a retained layout's root).
+    var keepsPainting = false
+    var paintRecord: PaintRecord?
     var staticDrawingCache: AnyObject?
     /// Named-rect export set by `.anchor(_:)`.
     var anchor: AnchorID? { didSet { plain = false } }

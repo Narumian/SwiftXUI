@@ -58,7 +58,7 @@ func aKeptSubtreeKeepsItsControlsAndStateAndIsDeclaredAgainOnlyWhenWhatItReadsCh
     let around = await session.render(time: 1, layoutRevision: 1)
     #expect(around.stats.layoutPasses == 1)
     #expect(probe.declarations == 1)
-    #expect(around.stats.staticDrawHits > 0, "what it draws is drawn as recorded")
+    #expect(around.stats.paintedFromRecords > 0, "what it draws is painted as it was painted before")
     #expect(around.layout.tap(Point(x: 10, y: 10)))
     #expect(probe.taps == 1)
 

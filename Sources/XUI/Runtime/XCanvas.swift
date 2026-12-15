@@ -58,6 +58,22 @@ package protocol StaticDrawingSink: AnyObject {
     func drawStatic(cache: inout AnyObject?, frame: Rect, drawing: () -> Void)
 }
 
+/// A canvas that can keep what a subtree painted and paint it again without walking it: the commands as made, and a
+/// draw that reads live data run again as it stood among them.
+package protocol PaintRecordingSink: AnyObject {
+    /// Whatever the commands a subtree makes depend on besides the subtree: the same key, the same commands.
+    var recordingKey: AnyHashable? { get }
+    var commandCount: Int { get }
+    func commands(from start: Int, to end: Int) -> AnyObject
+    func append(recorded commands: AnyObject)
+    func removeCommands(from count: Int)
+    /// Counts a subtree painted from its record.
+    func replayed()
+    /// What a draw is drawn with here (transform, clip, layer), to draw it so again.
+    var drawingStateToken: AnyObject { get }
+    func drawing(as token: AnyObject, _ body: () -> Void)
+}
+
 public extension XCanvas {
     func fillRoundedRect(_ rect: Rect, cornerRadius: Double, color: XColorValue) {
         fillRect(rect, color: color)

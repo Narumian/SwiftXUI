@@ -284,6 +284,11 @@ public struct Scene: Sendable, Equatable {
         commands.append(contentsOf: more)
     }
 
+    /// Lets go of the commands from `count` on.
+    package mutating func removeCommands(from count: Int) {
+        commands.removeSubrange(count...)
+    }
+
     public mutating func append(shaderRegion: ShaderRegion) {
         shaderRegions.append(shaderRegion)
     }

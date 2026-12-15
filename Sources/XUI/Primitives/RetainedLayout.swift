@@ -59,6 +59,7 @@ public struct RetainedLayout<Revision: Equatable & Sendable, Content: XView>: XV
             let (placed, reads) = await store.recordReads {
                 await _EnvironmentObjectContext.$current.withValue(environmentObjects) {
                     let root = LayoutNode(layout: RootLayout(), children: await lower(content(), id: id, store: store))
+                    root.keepsPainting = true
                     await LayoutEngine.place(root, in: frame, context)
                     return [root]
                 }

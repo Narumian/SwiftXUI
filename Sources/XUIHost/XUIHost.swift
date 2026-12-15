@@ -202,9 +202,10 @@ public final class XUIHost: @unchecked Sendable {
         toolTips.paint(on: surface, size: Size(width: Double(size.width), height: Double(size.height)), toolTips: layout.toolTips,
                        time: frameEnvironment.fxTime, option: keyModifierState.snapshot.effective.contains(.option),
                        drag: dragDrop.dragLabel, menuOpen: dragDrop.isMenuOpen)
-        let frame = XUIFrame(scene: surface.scene, layout: layout,
-                             stats: XUIFrameStats(measureCalls: surface.measureCalls, layoutPasses: previous == nil ? 1 : 0,
-                                                  staticDrawHits: surface.staticDrawHits, staticDrawMisses: surface.staticDrawMisses))
+        var stats = XUIFrameStats(measureCalls: surface.measureCalls, layoutPasses: previous == nil ? 1 : 0,
+                                  staticDrawHits: surface.staticDrawHits, staticDrawMisses: surface.staticDrawMisses)
+        stats.paintedFromRecords = surface.paintedFromRecords
+        let frame = XUIFrame(scene: surface.scene, layout: layout, stats: stats)
         lastFrame = frame
         return frame
     }
@@ -375,6 +376,8 @@ public struct XUIFrameStats: Sendable, Equatable {
     public var layoutPasses: Int
     public var staticDrawHits: Int
     public var staticDrawMisses: Int
+    /// Kept subtrees painted from what they painted before, without walking them.
+    public var paintedFromRecords = 0
     public init(measureCalls: Int = 0, layoutPasses: Int = 0, staticDrawHits: Int = 0, staticDrawMisses: Int = 0) {
         self.measureCalls = measureCalls
         self.layoutPasses = layoutPasses

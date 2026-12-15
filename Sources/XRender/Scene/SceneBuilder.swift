@@ -28,6 +28,15 @@ public struct SceneBuilder {
         scene.append(contentsOf: commands)
     }
 
+    package mutating func removeCommands(from count: Int) {
+        scene.removeCommands(from: count)
+    }
+
+    /// Draws from here on as it drew where `state` was taken; the pushes and pops around are left as they are.
+    package mutating func setDrawingState(_ state: DrawingState) {
+        transform = state.transform; clip = state.clip; layer = state.layer
+    }
+
     public init(size: RenderSize, background: RenderColor = RenderColor(0.035, 0.018, 0.055, 1)) {
         self.size = size
         self.scene = Scene(background: background, authoringCanvas: size)

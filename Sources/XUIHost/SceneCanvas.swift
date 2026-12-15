@@ -8,7 +8,8 @@ import XUI
 ///
 /// `SceneBuilder` is a value type built up imperatively; this reference wrapper
 /// lets the layout walk share one accumulator across every leaf's draw call.
-public final class SceneCanvas: XUI.XCanvas, XUI.ShaderSink, XUI.LayerShaderSink, XUI.LaserPreviewSink, XUI.StaticDrawingSink {
+public final class SceneCanvas: XUI.XCanvas, XUI.ShaderSink, XUI.LayerShaderSink, XUI.LaserPreviewSink, XUI.StaticDrawingSink,
+                                 XUI.PaintRecordingSink {
     public internal(set) var builder: SceneBuilder
     private var layerStack: [(shader: AnyShader, rect: XUI.Rect, builder: SceneBuilder)] = []
     /// Supplies atlas metrics so `Text` sizing matches what the compiler draws.
@@ -23,6 +24,7 @@ public final class SceneCanvas: XUI.XCanvas, XUI.ShaderSink, XUI.LayerShaderSink
     /// How many times layout asked for a text width this frame; text measurement is the usual hidden cost of a view.
     public private(set) var measureCalls = 0
     public private(set) var staticDrawHits = 0
+    public private(set) var paintedFromRecords = 0
     public private(set) var staticDrawMisses = 0
     var drawingEpoch: AnyObject?
 
@@ -40,6 +42,49 @@ public final class SceneCanvas: XUI.XCanvas, XUI.ShaderSink, XUI.LayerShaderSink
             self.layer = layer
             self.commands = commands
         }
+    }
+
+    private struct RecordingKey: Hashable {
+        let epoch: ObjectIdentifier
+        let state: SceneBuilder.DrawingState
+        let layer: RenderLayer
+        let layerDepth: Int
+        func hash(into hasher: inout Hasher) { hasher.combine(epoch); hasher.combine(layerDepth) }
+    }
+
+    package var recordingKey: AnyHashable? {
+        drawingEpoch.map { AnyHashable(RecordingKey(epoch: ObjectIdentifier($0), state: builder.drawingState, layer: layer,
+                                                    layerDepth: layerStack.count)) }
+    }
+
+    package var commandCount: Int { builder.scene.commands.count }
+
+    private final class Recorded { let commands: [DrawCommand]; init(_ commands: [DrawCommand]) { self.commands = commands } }
+
+    package func commands(from start: Int, to end: Int) -> AnyObject { Recorded(Array(builder.scene.commands[start..<end])) }
+
+    package func replayed() { paintedFromRecords += 1 }
+
+    package func append(recorded commands: AnyObject) {
+        if let recorded = commands as? Recorded { builder.appendPreparedCommands(recorded.commands) }
+    }
+
+    package func removeCommands(from count: Int) { builder.removeCommands(from: count) }
+
+    private final class DrawingToken { let state: SceneBuilder.DrawingState, layer: RenderLayer
+        init(_ state: SceneBuilder.DrawingState, _ layer: RenderLayer) { self.state = state; self.layer = layer } }
+
+    package var drawingStateToken: AnyObject { DrawingToken(builder.drawingState, layer) }
+
+    package func drawing(as token: AnyObject, _ body: () -> Void) {
+        guard let token = token as? DrawingToken else { body(); return }
+        let outer = layer
+        layer = token.layer
+        let before = builder.drawingState
+        builder.setDrawingState(token.state)
+        body()
+        builder.setDrawingState(before)
+        layer = outer
     }
 
     package func drawStatic(cache: inout AnyObject?, frame: XUI.Rect, drawing: () -> Void) {

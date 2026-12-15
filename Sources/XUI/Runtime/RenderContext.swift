@@ -173,6 +173,7 @@ public final class RenderContext {
         guard acceptsInput else { return }
         let scoped = focusScopeStack.last.map { XControl(id: control.id, label: control.label, scope: $0) } ?? control
         controls.append(ResolvedControl(control: scoped, rect: rect))
+        if !focusViewports.isEmpty { revealed.append((scoped, rect, focusViewports)) }
         _EnvironmentObjectContext.currentOrEmpty
             .object(FocusStore.self)?
             .recordControl(scoped, rect: rect, viewports: focusViewports)
@@ -243,10 +244,119 @@ public final class RenderContext {
 
     func setAnchor(_ id: AnchorID, _ rect: Rect) {
         anchors[id] = rect
+        anchorsSet.append((id, rect))
+    }
+
+    // MARK: painting kept and painted again
+
+    /// In the order they were made: the anchors set and the controls a scroll view can bring into view.
+    private var anchorsSet: [(AnchorID, Rect)] = []
+    private var revealed: [(XControl, Rect, [FocusViewport])] = []
+    /// The lowest place a lift moved targets to, by kind.
+    var liftedTo: InputMark?
+    /// The records being made around the node walked, outermost first.
+    var recorders: [PaintRecorder] = []
+
+    static func lowest(_ a: InputMark?, _ b: InputMark?) -> InputMark? {
+        guard let a else { return b }
+        guard let b else { return a }
+        return InputMark(regions: min(a.regions, b.regions), controls: min(a.controls, b.controls), taps: min(a.taps, b.taps),
+                         toolTips: min(a.toolTips, b.toolTips), drags: min(a.drags, b.drags),
+                         longPresses: min(a.longPresses, b.longPresses), presses: min(a.presses, b.presses),
+                         dragSources: min(a.dragSources, b.dragSources), dropTargets: min(a.dropTargets, b.dropTargets),
+                         contextMenus: min(a.contextMenus, b.contextMenus))
+    }
+
+    /// How far every list a walk adds to has come.
+    struct PaintMark {
+        var input: InputMark
+        var shaders = 0, scrolls = 0, shortcuts = 0, anchors = 0, revealed = 0
+    }
+
+    func paintMark() -> PaintMark {
+        PaintMark(input: inputMark(), shaders: shaders.count, scrolls: scrollRegions.count, shortcuts: shortcuts.count,
+                  anchors: anchorsSet.count, revealed: revealed.count)
+    }
+
+    /// What a subtree added to every list: added again in one piece when the subtree is painted from a record.
+    struct PaintInput {
+        let regions: ArraySlice<ResolvedRegion>, shaders: ArraySlice<ResolvedShader>, controls: ArraySlice<ResolvedControl>
+        let taps: ArraySlice<ResolvedTapGesture>, toolTips: ArraySlice<ResolvedToolTip>, drags: ArraySlice<ResolvedDragGesture>
+        let scrolls: ArraySlice<ResolvedScrollRegion>, longPresses: ArraySlice<ResolvedLongPressGesture>
+        let presses: ArraySlice<ResolvedPressGesture>, dragSources: ArraySlice<ResolvedDragSource>
+        let dropTargets: ArraySlice<ResolvedDropTarget>, contextMenus: ArraySlice<ResolvedContextMenu>
+        let shortcuts: ArraySlice<ResolvedShortcut>, anchors: ArraySlice<(AnchorID, Rect)>
+        let revealed: ArraySlice<(XControl, Rect, [FocusViewport])>
+    }
+
+    func input(since mark: PaintMark) -> PaintInput {
+        let m = mark.input
+        return PaintInput(regions: regions[m.regions...], shaders: shaders[mark.shaders...], controls: controls[m.controls...],
+                          taps: tapGestures[m.taps...], toolTips: toolTips[m.toolTips...], drags: dragGestures[m.drags...],
+                          scrolls: scrollRegions[mark.scrolls...], longPresses: longPressGestures[m.longPresses...],
+                          presses: pressGestures[m.presses...], dragSources: dragSources[m.dragSources...],
+                          dropTargets: dropTargets[m.dropTargets...], contextMenus: contextMenus[m.contextMenus...],
+                          shortcuts: shortcuts[mark.shortcuts...], anchors: anchorsSet[mark.anchors...],
+                          revealed: revealed[mark.revealed...])
+    }
+
+    /// Whether anything was added since `mark`.
+    func added(since mark: PaintMark) -> Bool {
+        let now = paintMark()
+        return now.input != mark.input || now.shaders != mark.shaders || now.scrolls != mark.scrolls
+            || now.shortcuts != mark.shortcuts || now.anchors != mark.anchors
+    }
+
+    /// Whether a lift since the walk began moved targets in front of `mark`: a subtree after it then changed what was before it.
+    func liftedBefore(_ mark: PaintMark) -> Bool {
+        guard let to = liftedTo else { return false }
+        let m = mark.input
+        return to.regions < m.regions || to.controls < m.controls || to.taps < m.taps || to.toolTips < m.toolTips
+            || to.drags < m.drags || to.longPresses < m.longPresses || to.presses < m.presses
+            || to.dragSources < m.dragSources || to.dropTargets < m.dropTargets || to.contextMenus < m.contextMenus
+    }
+
+    func add(_ input: PaintInput) {
+        regions += input.regions; shaders += input.shaders; controls += input.controls; tapGestures += input.taps
+        toolTips += input.toolTips; dragGestures += input.drags; scrollRegions += input.scrolls
+        longPressGestures += input.longPresses; pressGestures += input.presses; dragSources += input.dragSources
+        dropTargets += input.dropTargets; contextMenus += input.contextMenus; shortcuts += input.shortcuts
+        for (id, rect) in input.anchors { setAnchor(id, rect) }
+        let focus = _EnvironmentObjectContext.currentOrEmpty.object(FocusStore.self)
+        for (control, rect, viewports) in input.revealed {
+            revealed.append((control, rect, viewports))
+            focus?.recordControl(control, rect: rect, viewports: viewports)
+        }
+    }
+
+    /// Lets go of everything added since `mark`, to walk a subtree whose record no longer holds.
+    func remove(since mark: PaintMark) {
+        let m = mark.input
+        regions.removeSubrange(m.regions...); shaders.removeSubrange(mark.shaders...); controls.removeSubrange(m.controls...)
+        tapGestures.removeSubrange(m.taps...); toolTips.removeSubrange(m.toolTips...); dragGestures.removeSubrange(m.drags...)
+        scrollRegions.removeSubrange(mark.scrolls...); longPressGestures.removeSubrange(m.longPresses...)
+        pressGestures.removeSubrange(m.presses...); dragSources.removeSubrange(m.dragSources...)
+        dropTargets.removeSubrange(m.dropTargets...); contextMenus.removeSubrange(m.contextMenus...)
+        shortcuts.removeSubrange(mark.shortcuts...)
+        // An anchor set again stands where it was set last, as when walked; the controls' scroll targets are kept by id.
+        anchorsSet.removeSubrange(mark.anchors...); revealed.removeSubrange(mark.revealed...)
+    }
+
+    /// What painting a subtree depends on in the walk around it besides the canvas: whether input is taken, which focus
+    /// scope a control reports, which scroll views reveal it.
+    struct PaintSurroundings: Equatable {
+        let suspended: Bool, passthrough: Bool, scope: FocusScopeID?, viewports: [Rect]
+    }
+
+    var paintSurroundings: PaintSurroundings? {
+        // In learn mode an overlay paints what each target learned: it is walked every frame.
+        guard !learnActive else { return nil }
+        return PaintSurroundings(suspended: inputSuspendedDepth > 0, passthrough: learnPassthroughDepth > 0,
+                                 scope: focusScopeStack.last, viewports: focusViewports.flatMap { [$0.rect, $0.content] })
     }
 
     /// How many pointer targets of each kind are registered so far.
-    struct InputMark {
+    struct InputMark: Equatable {
         var regions = 0, controls = 0, taps = 0, toolTips = 0, drags = 0, longPresses = 0
         var presses = 0, dragSources = 0, dropTargets = 0, contextMenus = 0
     }
@@ -268,6 +378,7 @@ public final class RenderContext {
             list.removeSubrange(since...)
             list.insert(contentsOf: moved, at: floor)
         }
+        liftedTo = Self.lowest(liftedTo, floor)
         lift(&regions, mark.regions, floor.regions)
         lift(&controls, mark.controls, floor.controls)
         lift(&tapGestures, mark.taps, floor.taps)
