@@ -21,6 +21,7 @@ private let targetCenter = Point(x: 60, y: 260)
 private struct Scene {
     let host = XUIHost(size: screen)
     let log = Log()
+    let hovers = Log()
     var time = 0.0
     var menu = false
     var activation: DragActivation = .automatic
@@ -30,7 +31,7 @@ private struct Scene {
     @XUIActor
     mutating func render(advance dt: Double = 0.02) async -> XUIFrame {
         time += dt
-        let log = log, menu = menu, activation = activation, accepts = acceptsDrops
+        let log = log, hovers = hovers, menu = menu, activation = activation, accepts = acceptsDrops
         let source = Color.red.frame(width: .pt(100), height: .pt(100))
             .onTapGesture(id: "tap", label: "tap") { log.add("tap") }
             .draggable("item", activation: activation)
@@ -42,7 +43,8 @@ private struct Scene {
                     source
                 }
                 Color.blue.frame(width: .pt(100), height: .pt(100))
-                    .dropDestination(for: String.self, isValid: { _ in accepts }, isTargeted: { log.add($0 ? "enter" : "leave") }) { items, _ in
+                    .dropDestination(for: String.self, isValid: { _ in accepts }, isTargeted: { log.add($0 ? "enter" : "leave") },
+                                     hovering: { hovers.add($0.map { "\($0.0) \(Int($0.1.x)),\(Int($0.1.y))" } ?? "gone") }) { items, _ in
                         log.add("drop:\(items.first ?? "")")
                         return true
                     }
@@ -84,6 +86,21 @@ func holdingLiftsAndReleasingOverATargetDrops() async {
     // The preview lands, then the drag is over.
     await s.run(seconds: 0.4)
     #expect(!s.host.dragDrop.isDragging)
+}
+
+@Test @XUIActor
+func aTargetIsToldWhereADragHoversOverItUntilItIsLetGo() async {
+    var s = Scene()
+    _ = await s.render()
+    await s.point(.began, sourceCenter)
+    await s.run(seconds: 0.3)
+    #expect(s.hovers.all.isEmpty)
+    await s.point(.moved, Point(x: 40, y: 230))
+    await s.point(.moved, targetCenter)
+    #expect(s.hovers.all == ["item 30,20", "item 50,50"])
+    await s.point(.ended, targetCenter)
+    #expect(s.hovers.all.last == "gone")
+    #expect(s.log.all.contains("drop:item"))
 }
 
 @Test @XUIActor

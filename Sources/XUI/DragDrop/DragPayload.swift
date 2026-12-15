@@ -80,6 +80,7 @@ struct DropTargetSpec: @unchecked Sendable {
     let perform: @Sendable (DragPayload, Point) -> Bool
     let targeted: @Sendable (Bool) -> Void
     let springLoad: (delay: Double, action: @Sendable () -> Void)?
+    var hovering: (@Sendable ((DragPayload, Point)?) -> Void)? = nil
 }
 
 /// What `.contextMenu` registers for a view.

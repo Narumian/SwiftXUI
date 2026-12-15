@@ -42,12 +42,13 @@ public struct _DropDestinationModifier<Content: XView>: XView, _PrimitiveXView {
     let perform: @Sendable (DragPayload, Point) -> Bool
     let targeted: @Sendable (Bool) -> Void
     let springLoad: (delay: Double, action: @Sendable () -> Void)?
+    var hovering: (@Sendable ((DragPayload, Point)?) -> Void)? = nil
 
     @XUIActor
     func _lower(id: StateIdentity, store: StateStore) async -> [LayoutNode] {
         let node = LayoutNode(layout: PassthroughLayout(), children: await lower(content, id: id, store: store))
         node.dropTarget = DropTargetSpec(id: id, typeID: typeID, validate: validate, perform: perform,
-                                         targeted: targeted, springLoad: springLoad)
+                                         targeted: targeted, springLoad: springLoad, hovering: hovering)
         return [node]
     }
 }
@@ -99,19 +100,29 @@ public extension XView {
     /// Accepts a dragged `T`. `action` gets the value and where it landed, and returns whether it was
     /// taken (false springs the preview back). `isTargeted` is told when a drag enters or leaves, for
     /// highlighting. `isValid` can refuse a particular value; a refused drag does not target this view.
-    /// `springLoaded` runs once after a drag has hovered for `delay` seconds (open a folder).
+    /// `springLoaded` runs once after a drag has hovered for `delay` seconds (open a folder). `hovering` is told, each
+    /// frame a drag is over this view, what it carries and where the pointer is from the view's top left, and nil once it
+    /// leaves or is let go (after `action`): for a list that makes room where the drag would land.
     func dropDestination<T: XTransferable>(
         for type: T.Type = T.self,
         isValid: @escaping @Sendable (T) -> Bool = { _ in true },
         springLoaded: (delay: Double, action: @Sendable () -> Void)? = nil,
         isTargeted: @escaping @Sendable (Bool) -> Void = { _ in },
+        hovering: (@Sendable ((T, Point)?) -> Void)? = nil,
         action: @escaping @Sendable ([T], Point) -> Bool
     ) -> _DropDestinationModifier<Self> {
-        _DropDestinationModifier(
+        var told: (@Sendable ((DragPayload, Point)?) -> Void)?
+        if let hovering {
+            told = { over in
+                guard let (payload, point) = over, let value = payload.value(as: T.self) else { hovering(nil); return }
+                hovering((value, point))
+            }
+        }
+        return _DropDestinationModifier(
             content: self, typeID: ObjectIdentifier(T.self),
             validate: { payload in payload.value(as: T.self).map(isValid) ?? false },
             perform: { payload, point in payload.value(as: T.self).map { action([$0], point) } ?? false },
-            targeted: isTargeted, springLoad: springLoaded)
+            targeted: isTargeted, springLoad: springLoaded, hovering: told)
     }
 
     /// A menu for this view: a secondary click, a long press, or a lift released in place opens it.

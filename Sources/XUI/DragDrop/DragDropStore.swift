@@ -216,6 +216,7 @@ public final class DragDropStore: @unchecked Sendable {
                 finish(s)
             case .cancelled:
                 s.target?.spec.targeted(false)
+                s.target?.spec.hovering?(nil)
                 settle(s, to: .cancel)
             case .began:
                 break
@@ -285,12 +286,14 @@ public final class DragDropStore: @unchecked Sendable {
         }
         if found?.spec.id != s.target?.spec.id {
             s.target?.spec.targeted(false)
+            s.target?.spec.hovering?(nil)
             found?.spec.targeted(true)
             s.target = found
             s.hoverClock = clock
             s.springFired = false
             if found != nil { onFeedback?(.target) }
         }
+        if let target = s.target { target.spec.hovering?((s.payload, Point(x: s.position.x - target.rect.x, y: s.position.y - target.rect.y))) }
         if let target = s.target, let spring = target.spec.springLoad, !s.springFired, clock - s.hoverClock >= spring.delay {
             s.springFired = true
             spring.action()
@@ -301,6 +304,7 @@ public final class DragDropStore: @unchecked Sendable {
 
     private func finish(_ s: Session) {
         s.target?.spec.targeted(false)
+        // The target hears the drag is gone after it took it, so a list can tell a drop from a drag that left.
         let inPlace = Self.distance(s.position, s.start) <= slop
         if inPlace, let spec = s.menu {
             settle(s, to: .rest)
@@ -313,6 +317,7 @@ public final class DragDropStore: @unchecked Sendable {
         } else {
             settle(s, to: .cancel)
         }
+        s.target?.spec.hovering?(nil)
     }
 
     private func settle(_ s: Session, to landing: Landing) {
