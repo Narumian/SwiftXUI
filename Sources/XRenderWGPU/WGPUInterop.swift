@@ -1,4 +1,5 @@
 import CWGPU
+import WGPUKit
 import XRender
 
 #if canImport(Darwin)
@@ -92,7 +93,7 @@ func requestAdapterSync(instance: WGPUInstance, surface: WGPUSurface?) -> WGPUAd
     return box.adapter
 }
 
-/// `wgpuAdapterRequestDevice` を同期で待つ(既定デバイス)。
+/// `wgpuAdapterRequestDevice` を同期で待つ(既定デバイス)。`WGPUSharedContext.wantedWhereThere` の機能はアダプターにあれば頼む。
 func requestDeviceSync(instance: WGPUInstance, adapter: WGPUAdapter) -> WGPUDevice? {
     let box = DeviceBox()
 
@@ -109,7 +110,12 @@ func requestDeviceSync(instance: WGPUInstance, adapter: WGPUAdapter) -> WGPUDevi
     descriptor.uncapturedErrorCallbackInfo.callback = { _, type, message, _, _ in
         reportUncapturedError(type, message)
     }
-    _ = wgpuAdapterRequestDevice(adapter, &descriptor, info)
+    let features = WGPUSharedContext.wantedWhereThere.filter { wgpuAdapterHasFeature(adapter, $0) != 0 }
+    features.withUnsafeBufferPointer { pointer in
+        descriptor.requiredFeatureCount = pointer.count
+        descriptor.requiredFeatures = pointer.baseAddress
+        _ = wgpuAdapterRequestDevice(adapter, &descriptor, info)
+    }
 
     var spins = 0
     while !box.done && spins < 2048 {
