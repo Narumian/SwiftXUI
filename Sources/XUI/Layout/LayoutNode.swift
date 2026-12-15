@@ -13,6 +13,8 @@ struct LayoutContext {
     var pass: UInt64 = 0
     /// Stable across passes with the same canvas measurement metrics.
     var measurementRevision: UInt64?
+    /// Changes with whatever a kept subtree may read besides its own revision and state (see `LayoutHost.keepRevision`).
+    var keepRevision: UInt64? = 0
     /// Shared by the measure and place walks so stacks can reuse their
     /// flexibility ordering within this pass.
     var stackOrderCache = StackOrderCache()

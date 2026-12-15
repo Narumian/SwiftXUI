@@ -14,11 +14,16 @@ public struct LayoutHost {
     /// Change this when canvas measurement metrics change. With `nil`, retained
     /// subtrees are laid out every pass because their metrics cannot be compared.
     public var measurementRevision: UInt64?
+    /// Change this when something a retained subtree may read while it is declared changes outside it: the environment,
+    /// the keyboard's modifiers, focus. With `nil` nothing is retained (while something is dragged).
+    public var keepRevision: UInt64?
 
-    public init(canvas: Size, environment: EnvironmentValues = EnvironmentValues(), measurementRevision: UInt64? = nil) {
+    public init(canvas: Size, environment: EnvironmentValues = EnvironmentValues(), measurementRevision: UInt64? = nil,
+                keepRevision: UInt64? = 0) {
         self.canvas = canvas
         self.environment = environment
         self.measurementRevision = measurementRevision
+        self.keepRevision = keepRevision
     }
 
     /// Returns a host with an exact-type environment object injected.
@@ -59,6 +64,7 @@ public struct LayoutHost {
                 root = placed.node
             } else {
                 var layoutContext = LayoutContext(environment: env, referenceSize: canvas, measurementRevision: measurementRevision)
+                layoutContext.keepRevision = keepRevision
                 layoutContext.pass = LayoutPass.next()
                 let children = await lower(view(), id: .root, store: store)
                 root = LayoutNode(layout: RootLayout(), children: children)

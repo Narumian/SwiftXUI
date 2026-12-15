@@ -15,8 +15,10 @@ public final class StateStore: @unchecked Sendable {
     /// `.onReceive`-shaped modifiers on top of this same type.
     public final class Box<Value>: @unchecked Sendable {
         public var value: Value {
-            didSet { if !storesQuietly { layoutChanges?.mark() } }
+            didSet { if !storesQuietly { changes &+= 1; layoutChanges?.mark() } }
         }
+        /// How many times it was changed so that what shows it must be laid out again.
+        fileprivate var changes: UInt64 = 0
         private var storesQuietly = false
         /// Stores `newValue` without telling the host the window must be declared again. For a value that is kept
         /// current on every change but only needs to be drawn a few times a second; the caller asks for the drawing.
@@ -42,6 +44,39 @@ public final class StateStore: @unchecked Sendable {
 
     private var boxes: [StateIdentity: AnyObject] = [:]
     private var reachedThisPass: Set<StateIdentity> = []
+    /// The subtrees being declared that are kept for later passes, innermost last (see `recordReads`).
+    private var recording: [Reads] = []
+
+    /// The state a subtree declared, and whether it asked to be laid out again next frame. While none of it changes,
+    /// the subtree can be kept as it was declared; each pass that keeps it visits its state, so the state is kept too.
+    package final class Reads {
+        fileprivate var boxes: [(id: StateIdentity, box: _AnyRemovableBox, changes: UInt64)] = []
+        fileprivate var asksForNextFrame = false
+    }
+
+    /// Declares `body`, noting the state it reads.
+    @XUIActor
+    package func recordReads<T>(_ body: @XUIActor () async -> T) async -> (T, Reads) {
+        let reads = Reads()
+        recording.append(reads)
+        let made = await body()
+        recording.removeLast()
+        return (made, reads)
+    }
+
+    /// Whether a subtree declared with these reads would be declared the same now.
+    package func stillHolds(_ reads: Reads) -> Bool {
+        !reads.asksForNextFrame && reads.boxes.allSatisfy { boxes[$0.id] === $0.box && $0.box.changes == $0.changes }
+    }
+
+    /// Keeps a subtree as it was declared: its state is visited as if it had been declared again.
+    package func revisit(_ reads: Reads) {
+        for read in reads.boxes { reachedThisPass.insert(read.id) }
+        for outer in recording {
+            outer.boxes += reads.boxes
+            if reads.asksForNextFrame { outer.asksForNextFrame = true }
+        }
+    }
 
     /// The host's presentation clock for the pass being declared (seconds).
     /// Lowering has no environment, so animatable modifiers read it here.
@@ -64,7 +99,10 @@ public final class StateStore: @unchecked Sendable {
 
     /// A view whose declaration or placement depends on time requests another
     /// layout pass until that dependency has settled.
-    public func requireLayoutNextFrame() { needsLayoutNextFrame = true }
+    public func requireLayoutNextFrame() {
+        needsLayoutNextFrame = true
+        for reads in recording { reads.asksForNextFrame = true }
+    }
 
     func advanceClock(to now: Double) {
         previousFrameClock = hasFrameClock ? clock : nil
@@ -79,10 +117,14 @@ public final class StateStore: @unchecked Sendable {
     /// use) without needing anything more from this module.
     public func box<Value>(for id: StateIdentity, default make: () -> Value) -> Box<Value> {
         reachedThisPass.insert(id)
-        if let existing = boxes[id] as? Box<Value> { return existing }
-        let created = Box(make(), layoutChanges: layoutChanges)
-        boxes[id] = created
-        return created
+        let box: Box<Value>
+        if let existing = boxes[id] as? Box<Value> { box = existing }
+        else {
+            box = Box(make(), layoutChanges: layoutChanges)
+            boxes[id] = box
+        }
+        for reads in recording { reads.boxes.append((id, box, box.changes)) }
+        return box
     }
 
     /// The one entry point `@Stateful`-generated `_installState` calls
@@ -123,8 +165,9 @@ fileprivate final class LayoutChanges: @unchecked Sendable {
 
 /// Type-erased hook so `endPass` can fire `onRemove` on a `Box<Value>` for
 /// any `Value` without knowing it — `boxes` stores them as plain `AnyObject`.
-private protocol _AnyRemovableBox: AnyObject {
+fileprivate protocol _AnyRemovableBox: AnyObject {
     func fireOnRemove()
+    var changes: UInt64 { get }
 }
 
 extension StateStore.Box: _AnyRemovableBox {

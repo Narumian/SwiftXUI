@@ -65,8 +65,27 @@ public final class XUIHost: @unchecked Sendable {
         let keyFocus: String?
     }
     private var placedLayout: (key: LayoutKey, root: LayoutHost.PlacedRoot)?
+    /// What a kept subtree may read besides its own revision and state, and how many times that changed.
+    private var surroundings: Surroundings?
+    private var surroundingsRevision: UInt64 = 0
+    private struct Surroundings: Equatable {
+        let environment: UInt64
+        let keyModifiers: UInt64
+        let textFocus: Int
+        let keyboardPolicy: KeyboardPolicy
+        let focus: ControlID?
+        let keyFocus: String?
+    }
     private final class DrawingEpoch {}
     private var drawingEpoch = DrawingEpoch()
+    /// What every recorded drawing depends on. A node placed anew has no recording of its own; one kept from before
+    /// (a `RetainedLayout`, the whole window) draws as it did while these stay.
+    private var drawnWith: DrawnWith?
+    private struct DrawnWith: Equatable {
+        let measurement: UInt64
+        let environment: UInt64
+        let size: RenderSize
+    }
     /// Slop is in logical canvas units. A phone shows the canvas at about 0.36pt per unit, so the
     /// 10-unit default is under 4pt of finger travel and a plain tap reads as a drag.
     private var gestureRuntime = GestureRuntime(tapSlop: 24)
@@ -148,13 +167,20 @@ public final class XUIHost: @unchecked Sendable {
             nil as LayoutHost.PlacedRoot?
         }
         if key != nil {
-            if previous == nil { drawingEpoch = DrawingEpoch() }
+            let now = DrawnWith(measurement: measurementRevision, environment: environmentRevision, size: size)
+            if now != drawnWith { drawingEpoch = DrawingEpoch(); drawnWith = now }
             surface.drawingEpoch = drawingEpoch
         }
+        let now = Surroundings(environment: environmentRevision, keyModifiers: keyModifierState.snapshot.revision,
+                               textFocus: textFocus.revision, keyboardPolicy: textFocus.keyboardPolicy,
+                               focus: focusStore.selectedID, keyFocus: keyFocus.focusedID)
+        if now != surroundings { surroundings = now; surroundingsRevision &+= 1 }
         let (layout, root) = await LayoutHost(
             canvas: Size(width: Double(size.width), height: Double(size.height)),
             environment: frameEnvironment,
-            measurementRevision: measurementRevision
+            measurementRevision: measurementRevision,
+            // What is lifted shows an empty slot where it was, and a menu's items are made as it opens.
+            keepRevision: dragDrop.isDragging || dragDrop.isMenuOpen ? nil : surroundingsRevision
         ).render(into: surface, store: store, reusing: previous, view: view)
         // Save the key from before declaration so writes during an awaited
         // layout pass cause another pass instead of being marked consumed.
