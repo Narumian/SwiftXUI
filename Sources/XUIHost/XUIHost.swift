@@ -1,3 +1,4 @@
+import Dispatch
 import XRender
 import XUI
 
@@ -157,7 +158,10 @@ public final class XUIHost: @unchecked Sendable {
         ).render(into: surface, store: store, reusing: previous, view: view)
         // Save the key from before declaration so writes during an awaited
         // layout pass cause another pass instead of being marked consumed.
+        // A tree placed before is let go away from the frame: taking thousands of nodes apart is no part of drawing.
+        let retired = Retired(previous == nil ? placedLayout?.root : nil)
         placedLayout = key.map { ($0, root) }
+        Retired.queue.async { retired.value = nil }
         textFocus.endFrame()
         dragDrop.endFrame(layout)
         shortcuts.replace(with: layout.shortcuts)
@@ -351,4 +355,11 @@ public struct XUIFrameStats: Sendable, Equatable {
         self.staticDrawHits = staticDrawHits
         self.staticDrawMisses = staticDrawMisses
     }
+}
+
+/// What is no longer drawn, held only until a queue of its own lets it go.
+private final class Retired: @unchecked Sendable {
+    static let queue = DispatchQueue(label: "xui.retired", qos: .utility)
+    var value: Any?
+    init(_ value: Any?) { self.value = value }
 }
