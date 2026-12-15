@@ -89,6 +89,30 @@ struct KeptPictureTests {
         #expect(drawnPartly == fresh.draw(compile(second), areas: nil))
     }
 
+    @Test func aFrameOfManyShapesAndLinesDrawnOnlyWhereItChangedShowsWhatAFrameDrawnWholeShows() throws {
+        // Hairlines first, so the triangles after them start at an odd vertex of the list the pass is set to once.
+        func line(_ x: Float) -> DrawCommand {
+            .shape(ShapeCommand(geometry: .hairline(points: [RenderPoint(x: x, y: 2), RenderPoint(x: 95 - x, y: 62), RenderPoint(x: x + 9, y: 40)],
+                                                    closed: false), color: RenderColor(0.9, 0.9, 0.2, 1)))
+        }
+        var cells: [DrawCommand] = [line(3), line(30)]
+        for row in 0..<6 { for column in 0..<9 {
+            cells.append(box(Float(column) * 10 + 2, Float(row) * 10 + 3, 8, 7, RenderColor(Float(column) / 9, Float(row) / 6, 0.5, 1), corner: 2))
+        } }
+        let first = scene(cells + [box(20, 20, 9, 9, RenderColor(1, 1, 1, 0.6), corner: 3)])
+        let second = scene(cells + [box(62, 34, 9, 9, RenderColor(1, 1, 1, 0.6), corner: 3)])
+
+        let renderer = try #require(WGPURenderer(headless: ()))
+        let kept = try #require(Picture(renderer, width: 96, height: 64))
+        _ = try #require(kept.draw(compile(first), areas: nil))
+        let partly = compile(second, change: SceneChange.between(first, second) { _ in 0 })
+        let areas = try #require(partly.areas)
+        #expect(!areas.isEmpty)
+        let drawnPartly = try #require(kept.draw(partly, areas: areas))
+        let fresh = try #require(Picture(renderer, width: 96, height: 64))
+        #expect(drawnPartly == fresh.draw(compile(second), areas: nil))
+    }
+
     @Test func aFrameWithABackgroundThatLetsThroughIsDrawnWholeWhateverPlacesItIsGiven() throws {
         let first = scene([box(10, 10, 30, 30, RenderColor(0.9, 0.3, 0.2, 1))])
         let second = scene([box(50, 10, 30, 30, RenderColor(0.2, 0.9, 0.3, 1))], background: 0.5)
