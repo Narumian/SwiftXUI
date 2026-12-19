@@ -52,6 +52,12 @@ public final class StateStore: @unchecked Sendable {
     package final class Reads {
         fileprivate var boxes: [(id: StateIdentity, box: _AnyRemovableBox, changes: UInt64)] = []
         fileprivate var asksForNextFrame = false
+        /// What was read of outside the views (`Observed.read`), each as it was told then; a key is noted once.
+        fileprivate var outside: [(key: AnyHashable, told: OutsideTold, version: UInt64)] = []
+        fileprivate var noted: Set<ObjectIdentifier> = []
+        fileprivate func note(_ key: AnyHashable, _ told: OutsideTold, _ version: UInt64) {
+            if noted.insert(ObjectIdentifier(told)).inserted { outside.append((key, told, version)) }
+        }
     }
 
     /// Declares `body`, noting the state it reads.
@@ -59,7 +65,7 @@ public final class StateStore: @unchecked Sendable {
     package func recordReads<T>(_ body: @XUIActor () async -> T) async -> (T, Reads) {
         let reads = Reads()
         recording.append(reads)
-        let made = await body()
+        let made = await Observed.$declaring.withValue(self) { await body() }
         recording.removeLast()
         return (made, reads)
     }
@@ -67,6 +73,7 @@ public final class StateStore: @unchecked Sendable {
     /// Whether a subtree declared with these reads would be declared the same now.
     package func stillHolds(_ reads: Reads) -> Bool {
         !reads.asksForNextFrame && reads.boxes.allSatisfy { boxes[$0.id] === $0.box && $0.box.changes == $0.changes }
+            && reads.outside.allSatisfy { outside[$0.key] === $0.told && asked($0.told).version == $0.version }
     }
 
     /// Keeps a subtree as it was declared: its state is visited as if it had been declared again.
@@ -74,8 +81,46 @@ public final class StateStore: @unchecked Sendable {
         for read in reads.boxes { reachedThisPass.insert(read.id) }
         for outer in recording {
             outer.boxes += reads.boxes
+            for read in reads.outside { outer.note(read.key, read.told, read.version) }
             if reads.asksForNextFrame { outer.asksForNextFrame = true }
         }
+    }
+
+    // MARK: what is read of outside the views
+
+    /// What was told under each key the last time it was asked, and how to ask again.
+    private var outside: [AnyHashable: OutsideTold] = [:]
+    /// Counts the frames: what is outside is asked once a frame, however many read it.
+    private var frame: UInt64 = 0
+
+    /// Asks what is told now, the first time in a frame.
+    private func asked(_ told: OutsideTold) -> OutsideTold {
+        if told.asked != frame { told.ask(); told.asked = frame }
+        return told
+    }
+
+    /// Notes that whatever is being declared read what `key` names, told now by `now`. While nothing kept is being
+    /// declared, nothing is noted: what is read then is read again the next time it is.
+    package func noteOutside<Told: Equatable>(_ key: AnyHashable, now: @escaping () -> Told) {
+        guard !recording.isEmpty else { return }
+        let told: OutsideTold
+        if let known = outside[key] as? OutsideTelling<Told> {
+            // Whoever reads last says how to ask: the one before may be gone.
+            known.now = now
+            told = asked(known)
+        } else {
+            let first = OutsideTelling(now)
+            first.asked = frame
+            outside[key] = first
+            told = first
+        }
+        for reads in recording { reads.note(key, told, told.version) }
+    }
+
+    /// Forgets what nothing kept has read for a long while.
+    private func forgetOutside() {
+        guard frame % 512 == 0 else { return }
+        outside = outside.filter { frame - $0.value.asked < 1024 }
     }
 
     /// The host's presentation clock for the pass being declared (seconds).
@@ -104,7 +149,17 @@ public final class StateStore: @unchecked Sendable {
         for reads in recording { reads.asksForNextFrame = true }
     }
 
+    /// A frame begins: what is outside is asked anew by whoever asks first. A host that asks before it declares or
+    /// shows again (whether the screen as placed still holds) says so here; otherwise the frame begins with its clock.
+    package func beginFrame() {
+        frame &+= 1
+        frameBegun = true
+        forgetOutside()
+    }
+    private var frameBegun = false
+
     func advanceClock(to now: Double) {
+        if frameBegun { frameBegun = false } else { frame &+= 1; forgetOutside() }
         previousFrameClock = hasFrameClock ? clock : nil
         hasFrameClock = true
         clock = now
@@ -152,6 +207,24 @@ public final class StateStore: @unchecked Sendable {
         let dropped = boxes.filter { !reachedThisPass.contains($0.key) }
         boxes = boxes.filter { reachedThisPass.contains($0.key) }
         for (_, box) in dropped { (box as? _AnyRemovableBox)?.fireOnRemove() }
+    }
+}
+
+/// What was told of something outside the views when it was last asked. `version` counts the times it was told
+/// differently from the time before.
+fileprivate class OutsideTold {
+    var version: UInt64 = 0
+    var asked: UInt64 = 0
+    func ask() {}
+}
+
+fileprivate final class OutsideTelling<Told: Equatable>: OutsideTold {
+    var told: Told
+    var now: () -> Told
+    init(_ now: @escaping () -> Told) { self.now = now; told = now() }
+    override func ask() {
+        let told = now()
+        if told != self.told { self.told = told; version &+= 1 }
     }
 }
 

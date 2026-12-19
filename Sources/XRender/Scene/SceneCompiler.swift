@@ -830,31 +830,34 @@ public enum SceneCompiler {
 }
 
 extension SceneCompiler {
-    /// At most this many rectangles are drawn again in a frame: each draws the whole list of draws once more, cut to it.
-    static let areaLimit = 4
+    /// At most this many rectangles are drawn again in a frame: each walks the list of draws once more and draws those that
+    /// reach it, cut to it.
+    static let areaLimit = 8
+    /// The side, in pixels, of the squares a framebuffer is told apart by: a sixteenth of its shorter side, within these.
+    static let areaTiles: ClosedRange<UInt32> = 8...64
 
-    /// `rects` gathered into a few that cover them all: ones that touch become one, then the two whose joining adds least
-    /// until there are few enough. Nil (all of it) once they cover more than half the framebuffer.
-    static func areas(_ rects: [PixelRect], within width: UInt32, _ height: UInt32) -> [PixelRect]? {
+    /// `rects` gathered into a few that cover them all and little else. The framebuffer is cut into squares; the squares a
+    /// rect reaches are taken, a row's run of them going down as far as the same run stands below. Ones that only touch stay
+    /// apart, so what lies between two is not drawn with them. While that leaves many times the limit, the squares are made
+    /// twice as large; then the two whose joining adds least are joined until there are few enough. Nil (all of it) once
+    /// they cover more than half the framebuffer.
+    public static func areas(_ rects: [PixelRect], within width: UInt32, _ height: UInt32) -> [PixelRect]? {
         func area(_ r: PixelRect) -> UInt64 { UInt64(r.width) * UInt64(r.height) }
         func join(_ a: PixelRect, _ b: PixelRect) -> PixelRect {
             let x0 = min(a.x, b.x), y0 = min(a.y, b.y)
             let x1 = max(a.x + a.width, b.x + b.width), y1 = max(a.y + a.height, b.y + b.height)
             return PixelRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
         }
-        func touch(_ a: PixelRect, _ b: PixelRect) -> Bool {
-            a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height
-        }
-        var kept = rects.filter { $0.width > 0 && $0.height > 0 }
-        var joined = true
-        while joined {
-            joined = false
-            outer: for i in kept.indices {
-                for j in kept.indices where j > i && touch(kept[i], kept[j]) {
-                    kept[i] = join(kept[i], kept[j]); kept.remove(at: j); joined = true
-                    break outer
-                }
-            }
+        guard width > 0, height > 0 else { return nil }
+        let half = UInt64(width) * UInt64(height) / 2
+        var tile = min(areaTiles.upperBound, max(areaTiles.lowerBound, min(width, height) / 16))
+        var kept: [PixelRect] = []
+        while true {
+            kept = squares(rects, of: tile, within: width, height)
+            // Joining only adds: past half already, it is all of it.
+            if kept.reduce(UInt64(0), { $0 + area($1) }) > half { return nil }
+            if kept.count <= areaLimit * 4 { break }
+            tile *= 2
         }
         while kept.count > areaLimit {
             var best = (i: 0, j: 1, added: Int64.max)
@@ -867,7 +870,45 @@ extension SceneCompiler {
             }
             kept[best.i] = join(kept[best.i], kept[best.j]); kept.remove(at: best.j)
         }
-        let covered = kept.reduce(UInt64(0)) { $0 + area($1) }
-        return covered * 2 > UInt64(width) * UInt64(height) ? nil : kept
+        return kept.reduce(UInt64(0)) { $0 + area($1) } > half ? nil : kept
+    }
+
+    /// The squares of side `tile` that `rects` reach, as rectangles that do not overlap: each row's runs, a run going down
+    /// while the same run stands in the row below.
+    private static func squares(_ rects: [PixelRect], of tile: UInt32, within width: UInt32, _ height: UInt32) -> [PixelRect] {
+        let columns = Int((width + tile - 1) / tile), rows = Int((height + tile - 1) / tile)
+        var taken = [Bool](repeating: false, count: columns * rows)
+        for rect in rects where rect.width > 0 && rect.height > 0 && rect.x < width && rect.y < height {
+            let c0 = Int(rect.x / tile), c1 = min(columns - 1, Int((rect.x + rect.width - 1) / tile))
+            let r0 = Int(rect.y / tile), r1 = min(rows - 1, Int((rect.y + rect.height - 1) / tile))
+            for row in r0...r1 { for column in c0...c1 { taken[row * columns + column] = true } }
+        }
+        var kept: [PixelRect] = []
+        // The runs standing in the row above, each with the row it began in.
+        var standing: [(from: Int, to: Int, top: Int)] = []
+        func close(_ run: (from: Int, to: Int, top: Int), at row: Int) {
+            let x0 = UInt32(run.from) * tile, x1 = min(width, UInt32(run.to + 1) * tile)
+            let y0 = UInt32(run.top) * tile, y1 = min(height, UInt32(row) * tile)
+            kept.append(PixelRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+        }
+        for row in 0...rows {
+            var runs: [(from: Int, to: Int)] = []
+            if row < rows {
+                var column = 0
+                while column < columns {
+                    guard taken[row * columns + column] else { column += 1; continue }
+                    let from = column
+                    while column < columns, taken[row * columns + column] { column += 1 }
+                    runs.append((from, column - 1))
+                }
+            }
+            var next: [(from: Int, to: Int, top: Int)] = []
+            for run in standing {
+                if runs.contains(where: { $0.from == run.from && $0.to == run.to }) { next.append(run) } else { close(run, at: row) }
+            }
+            for run in runs where !standing.contains(where: { $0.from == run.from && $0.to == run.to }) { next.append((run.from, run.to, row)) }
+            standing = next
+        }
+        return kept
     }
 }

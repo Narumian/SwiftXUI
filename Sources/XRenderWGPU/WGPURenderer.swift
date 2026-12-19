@@ -965,8 +965,9 @@ public final class WGPURenderer: XTextureRenderer {
             if setBuffer != buffer { wgpuRenderPassEncoderSetVertexBuffer(pass, 0, buffer, 0, UInt64.max); setBuffer = buffer }
             if setScissor != .some(scissor) { applyScissor(pass, scissor, in: targetSize); setScissor = .some(scissor) }
         }
-        // Each place drawn again: its backdrop, then every draw cut to it. Nil: the whole target once.
+        // Each place drawn again: its backdrop, then every draw that reaches it, cut to it. Nil: the whole target once.
         let places: [PixelRect?] = areas.map { $0.map { Optional($0) } } ?? [nil]
+        let reaches = areas == nil ? [] : Self.reaches(of: frame, in: targetSize)
         for place in places {
             if let place, let activePass = pass, let backdropBuffer {
                 use(activePass, pipeline, backdropBuffer, scissor: place)
@@ -980,8 +981,9 @@ public final class WGPURenderer: XTextureRenderer {
                 let x1 = min(place.x + place.width, scissor.x + scissor.width), y1 = min(place.y + place.height, scissor.y + scissor.height)
                 return x0 < x1 && y0 < y1 ? .some(PixelRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)) : nil
             }
-            for draw in frame.draws {
+            for (index, draw) in frame.draws.enumerated() {
                 guard let activePass = pass else { return }
+                if let place, index < reaches.count, let reach = reaches[index], !reach.touches(place) { continue }
                 switch draw {
                 case .shapes(let range, let scissor):
                     guard let vertexBuffer = geometry.shapes, !range.isEmpty, let scissor = cut(scissor) else { continue }
@@ -1065,6 +1067,43 @@ public final class WGPURenderer: XTextureRenderer {
         if let pass {
             wgpuRenderPassEncoderEnd(pass)
             wgpuRenderPassEncoderRelease(pass)
+        }
+    }
+
+    /// The pixels a draw's vertices fall in, and a little around them (a line has a width, a glyph a soft edge).
+    private struct Reach {
+        var x0: Float, y0: Float, x1: Float, y1: Float
+        func touches(_ place: PixelRect) -> Bool {
+            x0 < Float(place.x + place.width) && x1 > Float(place.x) && y0 < Float(place.y + place.height) && y1 > Float(place.y)
+        }
+    }
+
+    /// Where each of `frame`'s draws falls in a target of `size`; nil for a draw that is not vertices of the frame's own lists.
+    private static func reaches(of frame: CompiledFrame, in size: PassSize) -> [Reach?] {
+        let width = Float(size.width), height = Float(size.height), around: Float = 2
+        func reach(_ vertices: [Float], _ range: Range<Int>, _ stride: Int) -> Reach? {
+            guard !range.isEmpty, range.lowerBound >= 0, range.upperBound * stride <= vertices.count else { return nil }
+            return vertices.withUnsafeBufferPointer { floats in
+                var minX = Float.infinity, minY = Float.infinity, maxX = -Float.infinity, maxY = -Float.infinity
+                var at = range.lowerBound * stride
+                let end = range.upperBound * stride
+                while at < end {
+                    let x = floats[at], y = floats[at + 1]
+                    minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                    at += stride
+                }
+                guard minX <= maxX, minY <= maxY, minX.isFinite, maxX.isFinite, minY.isFinite, maxY.isFinite else { return nil }
+                return Reach(x0: (minX + 1) / 2 * width - around, y0: (1 - maxY) / 2 * height - around,
+                             x1: (maxX + 1) / 2 * width + around, y1: (1 - minY) / 2 * height + around)
+            }
+        }
+        return frame.draws.map { draw in
+            switch draw {
+            case .shapes(let range, _), .lines(let range, _): reach(frame.shapeVertices, range, 6)
+            case .sprite(_, let range, _): reach(frame.spriteVertices, range, 8)
+            case .font(_, let range, _): reach(frame.fontVertices, range, 14)
+            default: nil
+            }
         }
     }
 

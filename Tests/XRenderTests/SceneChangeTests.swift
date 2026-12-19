@@ -64,4 +64,24 @@ final class SceneChangeTests: XCTestCase {
         }
         XCTAssertEqual(SceneChange.areas(areas).fraction(of: canvas), Double(covered.count) / Double(25 * 15), accuracy: 1e-12)
     }
+
+    func testPlacesGatheredCoverWhatChangedAndNotWhatLiesBetween() throws {
+        func size(_ rects: [PixelRect]) -> Int { rects.reduce(0) { $0 + Int($1.width * $1.height) } }
+        // An upright bar and a bar lying at its foot, in squares of 64: a box round both would take 640 by 640.
+        let bars = [PixelRect(x: 0, y: 0, width: 64, height: 640), PixelRect(x: 64, y: 576, width: 576, height: 64)]
+        let gathered = try XCTUnwrap(SceneCompiler.areas(bars, within: 1024, 1024))
+        XCTAssertEqual(gathered.count, 2)
+        XCTAssertEqual(size(gathered), 64 * 576 + 640 * 64)
+
+        // Many small ones far apart are joined to a few, and each is still covered.
+        let scattered = (0..<40).map { PixelRect(x: UInt32($0 % 8) * 128, y: UInt32($0 / 8) * 128, width: 10, height: 10) }
+        let few = try XCTUnwrap(SceneCompiler.areas(scattered, within: 4096, 4096))
+        XCTAssertLessThan(few.count, scattered.count)
+        for small in scattered {
+            XCTAssertTrue(few.contains { $0.x <= small.x && $0.y <= small.y && $0.x + $0.width >= small.x + small.width && $0.y + $0.height >= small.y + small.height })
+        }
+
+        XCTAssertNil(SceneCompiler.areas([PixelRect(x: 0, y: 0, width: 1024, height: 600)], within: 1024, 1024), "more than half is all of it")
+        XCTAssertEqual(SceneCompiler.areas([], within: 1024, 1024), [])
+    }
 }

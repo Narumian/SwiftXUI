@@ -43,6 +43,10 @@ public struct LayoutHost {
 
     package struct PlacedRoot {
         fileprivate let node: LayoutNode
+        /// What was read while it was declared and placed: its views' state and what is outside them.
+        fileprivate let reads: StateStore.Reads
+        /// Whether it would be declared the same now.
+        package func holds(in store: StateStore) -> Bool { store.stillHolds(reads) }
     }
 
     @XUIActor
@@ -59,16 +63,22 @@ public struct LayoutHost {
         var env = environment
         env.measureText = { surface.measureText($0, fontSize: $1, font: $2) }
         return await _EnvironmentObjectContext.$current.withValue(env._environmentObjectContext()) {
-            let root: LayoutNode
+            let root: LayoutNode, reads: StateStore.Reads
             if let placed {
                 root = placed.node
+                reads = placed.reads
             } else {
                 var layoutContext = LayoutContext(environment: env, referenceSize: canvas, measurementRevision: measurementRevision)
                 layoutContext.keepRevision = keepRevision
                 layoutContext.pass = LayoutPass.next()
-                let children = await lower(view(), id: .root, store: store)
-                root = LayoutNode(layout: RootLayout(), children: children)
-                await LayoutEngine.place(root, in: Rect(origin: .zero, size: canvas), layoutContext)
+                let context = layoutContext
+                // Placing declares what is declared lazily: what that reads is the screen's too.
+                (root, reads) = await store.recordReads {
+                    let children = await lower(view(), id: .root, store: store)
+                    let root = LayoutNode(layout: RootLayout(), children: children)
+                    await LayoutEngine.place(root, in: Rect(origin: .zero, size: canvas), context)
+                    return root
+                }
             }
 
             let renderContext = RenderContext(canvas: surface, environment: env)
@@ -95,7 +105,7 @@ public struct LayoutHost {
                 shortcuts: renderContext.shortcuts,
                 anchors: renderContext.anchors
             )
-            return (result, PlacedRoot(node: root))
+            return (result, PlacedRoot(node: root, reads: reads))
         }
     }
 

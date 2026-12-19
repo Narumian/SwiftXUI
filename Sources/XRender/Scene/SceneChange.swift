@@ -61,19 +61,15 @@ public enum SceneChange: Equatable, Sendable {
         case .all: return 1
         case .areas(let areas):
             let columns = max(1, Int((canvas.width / cell).rounded(.up))), rows = max(1, Int((canvas.height / cell).rounded(.up)))
-            // The areas in whole cells; the cells they cover are counted between their edges, not one by one.
-            let boxes: [(x0: Int, x1: Int, y0: Int, y1: Int)] = areas.compactMap { area in
+            // Each square an area reaches is marked once, however many reach it.
+            var reached = [Bool](repeating: false, count: columns * rows)
+            for area in areas {
                 let x0 = max(0, Int(area.x / cell)), x1 = min(columns, Int(((area.x + area.width) / cell).rounded(.up)))
                 let y0 = max(0, Int(area.y / cell)), y1 = min(rows, Int(((area.y + area.height) / cell).rounded(.up)))
-                return x0 < x1 && y0 < y1 ? (x0, x1, y0, y1) : nil
+                guard x0 < x1, y0 < y1 else { continue }
+                for y in y0..<y1 { for x in x0..<x1 { reached[y * columns + x] = true } }
             }
-            let xs = Array(Set(boxes.flatMap { [$0.x0, $0.x1] })).sorted(), ys = Array(Set(boxes.flatMap { [$0.y0, $0.y1] })).sorted()
-            var covered = 0
-            for i in xs.indices.dropLast() {
-                for j in ys.indices.dropLast() where boxes.contains(where: { $0.x0 <= xs[i] && xs[i + 1] <= $0.x1 && $0.y0 <= ys[j] && ys[j + 1] <= $0.y1 }) {
-                    covered += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j])
-                }
-            }
+            let covered = reached.reduce(0) { $1 ? $0 + 1 : $0 }
             return Double(covered) / Double(columns * rows)
         }
     }

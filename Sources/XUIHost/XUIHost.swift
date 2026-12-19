@@ -161,7 +161,10 @@ public final class XUIHost: @unchecked Sendable {
                       application: $0, textFocus: textFocus.revision, keyboardPolicy: textFocus.keyboardPolicy,
                       focus: focusStore.selectedID, keyFocus: keyFocus.focusedID)
         }
-        let previous = if let key, let placedLayout, placedLayout.key == key, !store.needsLayoutNextFrame {
+        // What the views read of outside them is asked once this frame, here first: read differently, the screen is
+        // declared again, and each part kept inside it says for itself whether it is.
+        store.beginFrame()
+        let previous = if let key, let placedLayout, placedLayout.key == key, !store.needsLayoutNextFrame, placedLayout.root.holds(in: store) {
             placedLayout.root
         } else {
             nil as LayoutHost.PlacedRoot?
