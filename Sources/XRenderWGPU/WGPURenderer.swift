@@ -649,9 +649,9 @@ public final class WGPURenderer: XTextureRenderer {
     }
 
     /// Names a worker's texture (`WGPUSharedTexture`) `id`: a bind group is made for it and the sprite path draws it; the pixels
-    /// are not copied.
+    /// are not copied. It may be RGBA8 or half floats (a picture kept finer than the window shows).
     func adoptShared(_ id: TextureID, _ shared: WGPUSharedTexture) {
-        guard shared.format == WGPUTextureFormat_RGBA8Unorm, ensureSpriteResources() else { return }
+        guard [WGPUTextureFormat_RGBA8Unorm, WGPUTextureFormat_RGBA16Float].contains(shared.format), ensureSpriteResources() else { return }
         var entries = [WGPUBindGroupEntry(), WGPUBindGroupEntry()]
         entries[0].binding = 0
         entries[0].textureView = shared.view

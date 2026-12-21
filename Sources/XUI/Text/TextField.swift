@@ -114,7 +114,7 @@ public struct TextField: XView, _PrimitiveXView {
                 if changed != text.wrappedValue { text.wrappedValue = changed }
             }
             switch event {
-            case .submit:
+            case .submit, .commit:
                 if returnKey == .next, let focusStore {
                     focusStore.focusNext()
                 } else {

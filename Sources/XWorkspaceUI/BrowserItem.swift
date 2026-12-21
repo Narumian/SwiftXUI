@@ -111,7 +111,12 @@ public struct BrowserFilter: Sendable, Equatable {
     public static let all = BrowserFilter()
 
     func admits(_ item: BrowserItem) -> Bool {
-        if item.isDirectory { return !hiddenFolderExtensions.contains(item.entry.fileExtension) }
+        if item.isDirectory {
+            // An entry's file extension is a file's only: a folder's is read from its name here.
+            let name = item.entry.name
+            guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return true }
+            return !hiddenFolderExtensions.contains(name[name.index(after: dot)...].lowercased())
+        }
         if let categories, !categories.contains(item.category) { return false }
         if let extensions, !extensions.contains(item.entry.fileExtension) { return false }
         return true

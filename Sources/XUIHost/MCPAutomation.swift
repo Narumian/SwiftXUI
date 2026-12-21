@@ -1,6 +1,10 @@
 import Foundation
 import XRender
 import XUI
+#if canImport(CoreGraphics) && canImport(ImageIO)
+import CoreGraphics
+import ImageIO
+#endif
 
 public struct XUIMCPControl: Codable, Sendable {
     public let id: String
@@ -60,8 +64,7 @@ public extension XAppSession {
     }
 }
 
-/// RGBA framebuffer supplied by the host's renderer, encoded as PNG without a
-/// platform image API. Rows are top-down and alpha is unpremultiplied.
+/// RGBA framebuffer supplied by the host's renderer. Rows are top-down and alpha is unpremultiplied.
 public struct XUIMCPImage: Sendable {
     public let width: Int
     public let height: Int
@@ -72,6 +75,18 @@ public struct XUIMCPImage: Sendable {
     public func png() throws -> Data {
         guard width > 0, height > 0, width <= 16384, height <= 16384,
               rgba.count == width * height * 4 else { throw XUIMCPError.invalidImage }
+#if canImport(CoreGraphics) && canImport(ImageIO)
+        guard let provider = CGDataProvider(data: Data(rgba) as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider,
+                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw XUIMCPError.invalidImage }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { throw XUIMCPError.invalidImage }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw XUIMCPError.invalidImage }
+        return data as Data
+#else
         var scan = [UInt8](); scan.reserveCapacity(rgba.count + height)
         for row in 0..<height {
             scan.append(0)
@@ -96,9 +111,11 @@ public struct XUIMCPImage: Sendable {
         header += [8, 6, 0, 0, 0]
         appendChunk("IHDR", header, to: &out); appendChunk("IDAT", z, to: &out); appendChunk("IEND", [], to: &out)
         return Data(out)
+#endif
     }
 }
 
+#if !canImport(CoreGraphics) || !canImport(ImageIO)
 private func appendBE(_ value: UInt32, to bytes: inout [UInt8]) {
     bytes += [UInt8((value >> 24) & 255), UInt8((value >> 16) & 255), UInt8((value >> 8) & 255), UInt8(value & 255)]
 }
@@ -113,3 +130,4 @@ private func appendChunk(_ name: String, _ data: [UInt8], to output: inout [UInt
     }
     appendBE(crc ^ 0xffffffff, to: &output)
 }
+#endif

@@ -216,7 +216,8 @@ private final class PressRecorder: @unchecked Sendable {
     #expect(recorder.events == ["down", "cancel", "down", "cancel", "down", "cancel"])
 }
 
-@Test @XUIActor func aSecondFingerDoesNotStartAnotherPress() async {
+/// Each finger has a press of its own (two hands on two controls, or two fingers on one): each lifts its own.
+@Test @XUIActor func eachFingerHasAPressOfItsOwn() async {
     let recorder = PressRecorder()
     let view = Color.black
         .frame(width: 100, height: 100, alignment: .topLeading)
@@ -225,9 +226,10 @@ private final class PressRecorder: @unchecked Sendable {
     var runtime = GestureRuntime()
     _ = runtime.handle(PointerInput(id: 1, phase: .began, position: Point(x: 10, y: 10)), in: render)
     let second = runtime.handle(PointerInput(id: 2, phase: .began, position: Point(x: 20, y: 20)), in: render)
-    #expect(!second)
+    #expect(second)
+    _ = runtime.handle(PointerInput(id: 2, phase: .began, position: Point(x: 20, y: 20)), in: render)   // again: nothing
     _ = runtime.handle(PointerInput(id: 2, phase: .ended, position: Point(x: 20, y: 20)), in: render)
-    #expect(recorder.events == ["down"])
+    #expect(recorder.events == ["down", "down", "end"])
     _ = runtime.handle(PointerInput(id: 1, phase: .ended, position: Point(x: 10, y: 10)), in: render)
-    #expect(recorder.events == ["down", "end"])
+    #expect(recorder.events == ["down", "down", "end", "end"])
 }

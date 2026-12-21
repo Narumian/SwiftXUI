@@ -67,12 +67,16 @@ enum TextKeyMap {
         case .right:
             if command { return .input(.move(.lineEnd, extend: shift)) }
             return .input(.move(option || control ? .wordRight : .right, extend: shift))
-        case .home, .up:
+        case .home:
             return .input(.move(.lineStart, extend: shift))
-        case .end, .down:
+        case .end:
             return .input(.move(.lineEnd, extend: shift))
+        case .up:
+            return .input(.move(command ? .lineStart : .up, extend: shift))
+        case .down:
+            return .input(.move(command ? .lineEnd : .down, extend: shift))
         case .returnKey:
-            return .input(.submit)
+            return .input(command ? .commit : .submit)
         case .escape:
             return .input(.cancel)
         case .tab:

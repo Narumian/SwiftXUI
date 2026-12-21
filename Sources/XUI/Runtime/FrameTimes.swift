@@ -49,12 +49,20 @@ public final class FrameTimes: @unchecked Sendable {
     public static let window = 1.0
     public static let lateWindow = 10.0
 
+    /// Told every value as it is recorded, for whoever keeps more than the last second of them (a tool that sums a run).
+    public var heard: (@Sendable (String, Double) -> Void)? {
+        get { lock.withLock { listener } }
+        set { lock.withLock { listener = newValue } }
+    }
+    private var listener: (@Sendable (String, Double) -> Void)?
+
     /// Says how long a part took this time.
     public func record(_ part: String, milliseconds: Double) { record(part, value: milliseconds, unit: nil) }
 
     /// Says how much of something a part came to this time, counted in `unit` (such as "%").
     public func record(_ part: String, value: Double, unit: String?) {
         let now = clock()
+        lock.withLock { listener }?(part, value)
         lock.withLock {
             if let unit { units[part] = unit }
             if parts[part] == nil { order.append(part) }

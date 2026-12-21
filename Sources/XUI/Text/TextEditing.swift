@@ -6,6 +6,8 @@ public enum TextMove: Sendable, Equatable {
     case left, right
     case wordLeft, wordRight
     case lineStart, lineEnd
+    /// A line up or down: in a field of one line, its start or its end.
+    case up, down
 }
 
 /// Everything that can happen to a focused text field, whatever produced it:
@@ -30,6 +32,8 @@ public enum TextInputEvent: Sendable, Equatable {
     case cancelMarked
     /// Return / Enter. The model ignores it; the field decides what it means.
     case submit
+    /// ⌘Return: done, even in a field where Return starts a new line. The model ignores it.
+    case commit
     /// Escape. The model ignores it; the field decides what it means.
     case cancel
 }
@@ -54,8 +58,11 @@ public struct TextEditing: Sendable, Equatable {
     public private(set) var revision: Int = 0
 
     private var characters: [Character]
+    /// Whether what is typed keeps its new lines (a `TextEditor`) or has them made spaces (a `TextField`).
+    public var multiline = false
 
-    public init(text: String = "", caret: Int? = nil) {
+    public init(text: String = "", caret: Int? = nil, multiline: Bool = false) {
+        self.multiline = multiline
         self.text = text
         self.characters = Array(text)
         self.caret = min(max(0, caret ?? characters.count), characters.count)
@@ -101,7 +108,7 @@ public struct TextEditing: Sendable, Equatable {
         case .setMarked(let string, let caret): setMarked(string, caret: caret)
         case .commitMarked: commitMarked()
         case .cancelMarked: cancelMarked()
-        case .submit, .cancel: break
+        case .submit, .commit, .cancel: break
         }
         return text != before
     }
@@ -157,7 +164,7 @@ public struct TextEditing: Sendable, Equatable {
     // MARK: - Editing
 
     private mutating func insert(_ string: String) {
-        let filtered = Self.singleLine(string)
+        let filtered = multiline ? Self.lines(string) : Self.singleLine(string)
         replace(editRange(), with: Array(filtered), newCaretOffset: nil)
     }
 
@@ -207,10 +214,17 @@ public struct TextEditing: Sendable, Equatable {
             target = min(characters.count, caret + 1)
         case .wordLeft: target = wordBoundary(before: caret)
         case .wordRight: target = wordBoundary(after: caret)
-        case .lineStart: target = 0
-        case .lineEnd: target = characters.count
+        case .lineStart, .up: target = 0
+        case .lineEnd, .down: target = characters.count
         }
         setCaret(target, extend: extend)
+    }
+
+    /// Moves the caret to `offset`, extending the selection from where it was when `extend`: for a field that knows its
+    /// own lines (a line up, the start of a wrapped line).
+    public mutating func moveCaret(to offset: Int, extend: Bool) {
+        commitMarked()
+        setCaret(clamp(offset), extend: extend)
     }
 
     private mutating func setCaret(_ target: Int, extend: Bool) {
@@ -235,7 +249,7 @@ public struct TextEditing: Sendable, Equatable {
     // MARK: - Composition
 
     private mutating func setMarked(_ string: String, caret markedCaret: Int?) {
-        let replacement = Array(Self.singleLine(string))
+        let replacement = Array(multiline ? Self.lines(string) : Self.singleLine(string))
         let range = editRange()
         if replacement.isEmpty {
             replace(range, with: [], newCaretOffset: nil)
@@ -282,6 +296,17 @@ public struct TextEditing: Sendable, Equatable {
     private func clamp(_ offset: Int) -> Int { min(max(0, offset), characters.count) }
 
     /// A field is one line: newlines and tabs become spaces, other control characters vanish.
+    /// Text of several lines: each new line one "\n", a tab a space, and no other control characters.
+    static func lines(_ string: String) -> String {
+        var result = ""
+        for character in string {
+            if character.isNewline { result.append("\n") }
+            else if character == "\t" { result.append(" ") }
+            else if !character.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) { result.append(character) }
+        }
+        return result
+    }
+
     static func singleLine(_ string: String) -> String {
         guard string.contains(where: { $0.isNewline || $0 == "\t" || $0.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) }) else {
             return string

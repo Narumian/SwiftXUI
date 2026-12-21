@@ -108,6 +108,18 @@ func queryAndFilterNarrowTheVisibleItems() async throws {
 }
 
 @Test
+func aFolderIsLeftOutByTheExtensionOfItsName() async throws {
+    let fixture = try await Fixture(files: ["a.png"], folders: ["Show.vjstage", "Sources", "v1.2"])
+    defer { fixture.cleanup() }
+    let model = FileBrowserModel(workspace: fixture.workspace)
+    model.open(.folder(id: fixture.folderID, path: ""))
+    await model.reload()
+    model.setFilter(BrowserFilter(hiddenFolderExtensions: ["vjstage"]))
+    let names = model.snapshot().visible.map { model.snapshot().items[Int($0)].name }.sorted()
+    #expect(names == ["Sources", "a.png", "v1.2"])
+}
+
+@Test
 func watchingNoticesNewFiles() async throws {
     let fixture = try await Fixture(files: ["a.png"])
     defer { fixture.cleanup() }

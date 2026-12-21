@@ -108,6 +108,7 @@ func requestDeviceSync(instance: WGPUInstance, adapter: WGPUAdapter) -> WGPUDevi
 
     var descriptor = WGPUDeviceDescriptor()
     descriptor.uncapturedErrorCallbackInfo.callback = { _, type, message, _, _ in
+        if WGPUThreadErrors.taken(type, message) { return }
         reportUncapturedError(type, message)
     }
     let features = WGPUSharedContext.wantedWhereThere.filter { wgpuAdapterHasFeature(adapter, $0) != 0 }

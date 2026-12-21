@@ -42,6 +42,9 @@ public final class XUIMCPServer: @unchecked Sendable {
     public typealias Tap = @XUIActor @Sendable (String) async throws -> Bool
     public typealias Pointer = @XUIActor @Sendable (String, Double, Double) async throws -> Bool
     public typealias Capture = @Sendable () async throws -> XUIMCPImage
+    /// Maximum long edge in pixels; zero asks for the native size.
+    public typealias SizedCapture = @Sendable (Int) async throws -> XUIMCPImage
+    public static let defaultCaptureEdge = 1600
     /// Host-supplied text report about app internals that are not visible on screen. It gets the call's arguments as text
     /// (the host's report says which it reads), so a costly part can be asked for only when it is wanted.
     public typealias Diagnostics = @Sendable (_ arguments: [String: String]) async -> String
@@ -51,16 +54,18 @@ public final class XUIMCPServer: @unchecked Sendable {
     private let tap: Tap
     private let pointer: Pointer
     private let capture: Capture
+    private let sizedCapture: SizedCapture?
     private let lock = NSLock()
     private var descriptor: Int32 = -1
     public let port: UInt16
 
     public init(port: UInt16 = 47321, state: @escaping State, tap: @escaping Tap,
-                pointer: @escaping Pointer, capture: @escaping Capture, diagnostics: Diagnostics? = nil,
+                pointer: @escaping Pointer, capture: @escaping Capture, sizedCapture: SizedCapture? = nil, diagnostics: Diagnostics? = nil,
                 tools: [XUIMCPTool] = []) {
         appTools = tools
         self.port = port; self.state = state; self.tap = tap; self.pointer = pointer; self.capture = capture
         self.diagnostics = diagnostics
+        self.sizedCapture = sizedCapture
     }
 
     public func start() throws {
@@ -143,11 +148,15 @@ public final class XUIMCPServer: @unchecked Sendable {
         let body = bytes.subdata(in: bodyStart..<(bodyStart + length))
         let sem = DispatchSemaphore(value: 0)
         let box = ResponseBox()
-        Task {
+        let work = Task {
             box.value = await self.respond(body)
             sem.signal()
         }
-        guard sem.wait(timeout: .now() + 30) == .success else { sendResponse(fd, status: "503 Service Unavailable", data: Data()); return }
+        guard sem.wait(timeout: .now() + 30) == .success else {
+            work.cancel()
+            sendResponse(fd, status: "503 Service Unavailable", data: Data())
+            return
+        }
         let response = box.value
         sendResponse(fd, status: response == nil ? "202 Accepted" : "200 OK", data: response ?? Data())
     }
@@ -198,7 +207,18 @@ public final class XUIMCPServer: @unchecked Sendable {
                     }
                     result = ["content": [["type": "text", "text": try await pointer(phase, x, y) ? "handled" : "not handled"]]]
                 case "screen_capture":
-                    let png = try await capture().png()
+                    let captured: XUIMCPImage
+                    if let sizedCapture {
+                        let edge: Int
+                        if let requested = args["max_edge"] {
+                            guard let n = requested as? Int, (0...16384).contains(n) else {
+                                throw XUIMCPError.invalidRequest("max_edge must be a whole number from 0 to 16384")
+                            }
+                            edge = n
+                        } else { edge = Self.defaultCaptureEdge }
+                        captured = try await sizedCapture(edge)
+                    } else { captured = try await capture() }
+                    let png = try captured.png()
                     result = ["content": [["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()]]]
                 case "app_diagnostics":
                     guard let diagnostics else { throw XUIMCPError.invalidRequest("Unknown tool") }
@@ -224,7 +244,7 @@ public final class XUIMCPServer: @unchecked Sendable {
         ["name": "screen_state", "description": "Read the current XUI controls and logical coordinates", "inputSchema": ["type": "object", "properties": [:]]],
         ["name": "screen_tap", "description": "Tap a semantic control by id", "inputSchema": ["type": "object", "properties": ["id": ["type": "string"]], "required": ["id"]]],
         ["name": "screen_pointer", "description": "Send a pointer phase in logical coordinates", "inputSchema": ["type": "object", "properties": ["phase": ["type": "string", "enum": ["began", "moved", "ended", "cancelled"]], "x": ["type": "number"], "y": ["type": "number"]], "required": ["phase", "x", "y"]]],
-        ["name": "screen_capture", "description": "Capture the rendered XUI surface as PNG", "inputSchema": ["type": "object", "properties": [:]]]
+        ["name": "screen_capture", "description": "Capture the rendered XUI surface as PNG", "inputSchema": ["type": "object", "properties": sizedCapture == nil ? [:] : ["max_edge": ["type": "integer", "description": "Maximum long edge in pixels; 0 for native size", "minimum": 0, "maximum": 16384, "default": Self.defaultCaptureEdge] as [String: Any]]]]
         ]
         if diagnostics != nil {
             tools.append(["name": "app_diagnostics", "description": "Read the host application's diagnostic report (internal state not shown on screen). Cheap by default; the host may read the arguments page / cells to add a costly part on request.", "inputSchema": ["type": "object", "properties": [
