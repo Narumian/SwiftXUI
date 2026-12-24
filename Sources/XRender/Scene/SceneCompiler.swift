@@ -724,8 +724,8 @@ public enum SceneCompiler {
             lineWidth += (page.glyphs[chars[i]]?.advance ?? page.glyphs[" "]?.advance ?? page.pixelSize * 0.5) * scales[i]
         }
         var penX = text.centeredWidth.map { text.origin.x + ($0 - lineWidth) * 0.5 } ?? text.origin.x
-        // Always ink-centred: the baseline comes from this string's measured
-        // ink bounds inside the box starting at origin.y. Without an explicit
+        // Ink-centred unless the face says capitals: the baseline comes from this string's
+        // measured ink bounds inside the box starting at origin.y. Without an explicit
         // centeredHeight the box is one atlas line, matching measureText.
         var inkTop: Float?
         var inkBottom: Float?
@@ -738,7 +738,8 @@ public enum SceneCompiler {
         }
         let lineScale = isNative(atlas) ? 1 / box.scale : atlas.drawScale(text.scale)
         let boxHeight = text.centeredHeight ?? atlas.lineHeight * lineScale
-        let inkCenterAboveBaseline = ((inkTop ?? 0) + (inkBottom ?? 0)) * 0.5
+        let byCapitals = atlas.centring == .capitals && text.string.contains { $0.isLetter || $0.isNumber }
+        let inkCenterAboveBaseline = byCapitals ? atlas.capHeight * lineScale * 0.5 : ((inkTop ?? 0) + (inkBottom ?? 0)) * 0.5
         let baselineY = text.origin.y + boxHeight * 0.5 + inkCenterAboveBaseline
         let a = text.color.alpha
         let tint = (text.color.red * a, text.color.green * a, text.color.blue * a, a)

@@ -151,14 +151,18 @@ public final class PreviewDriver {
 /// tap controls, scroll, type, then settle.
 public struct XPreview: Sendable {
     public var fonts: [FontRole: Data]
+    public var fallbackFonts: [FontRole: [Data]]
+    public var fontSettings: [FontRole: FontSetting]
     public var background: RenderColor
     /// Frames rendered after the script, to measure cost. 0 skips measuring.
     public var measuredFrames: Int
     public var settleFrames: Int
 
-    public init(fonts: [FontRole: Data] = [:], background: RenderColor = RenderColor(0.06, 0.07, 0.09, 1),
-                measuredFrames: Int = 120, settleFrames: Int = 20) {
+    public init(fonts: [FontRole: Data] = [:], fallbackFonts: [FontRole: [Data]] = [:], fontSettings: [FontRole: FontSetting] = [:],
+                background: RenderColor = RenderColor(0.06, 0.07, 0.09, 1), measuredFrames: Int = 120, settleFrames: Int = 20) {
         self.fonts = fonts
+        self.fallbackFonts = fallbackFonts
+        self.fontSettings = fontSettings
         self.background = background
         self.measuredFrames = measuredFrames
         self.settleFrames = settleFrames
@@ -172,7 +176,7 @@ public struct XPreview: Sendable {
     ) async throws -> PreviewResult {
         let app = PreviewApp(content: content, configuration: XAppConfiguration(
             size: RenderSize(width: Float(shape.width), height: Float(shape.height)),
-            background: background, fonts: fonts))
+            background: background, fonts: fonts, fallbackFonts: fallbackFonts, fontSettings: fontSettings))
         let session = XApplication.session(app)
         let size = RenderSize(width: Float(shape.width), height: Float(shape.height))
         session.host.size = size

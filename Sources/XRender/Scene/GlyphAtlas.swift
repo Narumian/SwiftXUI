@@ -13,6 +13,22 @@ public struct GlyphBox: Sendable, Equatable {
     }
 }
 
+/// How the letters of a role are set: what an app chooses for a face, leaving others as they are.
+public struct FontSetting: Sendable, Equatable {
+    /// What a line of text is centred by in its box.
+    public enum Centring: Sendable, Equatable {
+        /// The ink of its own letters: a line stands as its letters are, so two lines side by side can stand apart.
+        case ink
+        /// The height of a capital, whatever the letters are: lines side by side stand on one baseline. A line without a
+        /// letter or a digit (a sign alone) is centred by its ink.
+        case capitals
+    }
+    /// Added after each letter of the role's own face, in ems; its fallback faces keep their own spacing.
+    public var tracking: Float
+    public var centring: Centring
+    public init(tracking: Float = 0, centring: Centring = .ink) { self.tracking = tracking; self.centring = centring }
+}
+
 /// A baked font: its atlas texture handle, dimensions and glyph table. Produced
 /// by `Scripts/make-glyph-atlas.swift`, loaded by the presentation layer.
 public struct FontAtlas: Sendable, Equatable {
@@ -33,6 +49,7 @@ public struct FontAtlas: Sendable, Equatable {
     /// `true` when the atlas was baked at the pixel size it is drawn at, so the
     /// compiler can place it 1:1 on whole framebuffer pixels instead of scaling.
     public var native: Bool
+    public var centring: FontSetting.Centring = .ink
 
     public init(texture: TextureID, atlasWidth: Float, atlasHeight: Float, pixelSize: Float,
                 ascent: Float, descent: Float, lineHeight: Float, glyphs: [Character: GlyphBox],

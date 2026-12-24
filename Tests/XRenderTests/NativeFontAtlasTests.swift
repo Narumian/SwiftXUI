@@ -142,3 +142,32 @@ private final class SquareGlyphs: GlyphRasterizer {
     #expect(frame.fontVertices.count == 2 * 6 * 14)
     #expect(abs(quadHeight(0) - quadHeight(1)) < 0.5, "A \(quadHeight(0)) vs B \(quadHeight(1))")
 }
+
+@Test func trackingIsAddedToEveryLetterThatTakesRoom() {
+    let atlas = DynamicFontAtlas(texture: TextureID(9), rasterizer: SquareGlyphs(), pixelSize: 10, width: 128, height: 128,
+                                 spread: 4, native: true, setting: FontSetting(tracking: -0.05, centring: .capitals))
+    #expect(atlas.ensure("A"))
+    #expect(abs(atlas.snapshot().glyphs["A"]!.advance - 4.5) < 1e-4)
+    #expect(atlas.snapshot().centring == .capitals)
+}
+
+@Test func linesCentredByCapitalsStandOnOneBaseline() {
+    // "x" and a "g" that goes below the baseline.
+    let glyphs: [Character: GlyphBox] = ["x": GlyphBox(x: 0, y: 0, w: 6, h: 6, advance: 7, left: 0, top: 6),
+                                         "g": GlyphBox(x: 8, y: 0, w: 6, h: 9, advance: 7, left: 0, top: 6),
+                                         "+": GlyphBox(x: 16, y: 0, w: 4, h: 4, advance: 7, left: 0, top: 6)]
+    func top(_ string: String, _ centring: FontSetting.Centring) -> Float {
+        var atlas = FontAtlas(texture: TextureID(5), atlasWidth: 64, atlasHeight: 64, pixelSize: 12, ascent: 10, descent: 2,
+                              lineHeight: 12, glyphs: glyphs, capHeight: 8, sdfRange: 4, native: true)
+        atlas.centring = centring
+        var scene = Scene()
+        scene.append(.text(TextCommand(string: string, origin: RenderPoint(x: 10, y: 20), scale: 8 / 7, color: .white, font: .ui)))
+        let size = RenderSize(width: 200, height: 100)
+        let frame = SceneCompiler.compile(scene, canvas: size, framebuffer: size, fonts: FontBook(atlases: [.ui: atlas], sized: [.ui: [atlas]]))
+        return ((1 - frame.fontVertices[1]) / 2 * 100).rounded()
+    }
+    #expect(top("x", .ink) != top("g", .ink))
+    #expect(top("x", .capitals) == top("g", .capitals))
+    #expect(top("x", .capitals) == 24)                       // the middle of the line, 26, and half a capital under it, less 6 of ink
+    #expect(top("+", .capitals) == top("+", .ink))
+}

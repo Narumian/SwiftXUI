@@ -93,13 +93,16 @@ public final class DynamicFontAtlas {
     public let supersample: Int
     /// Baked at the pixel size it is drawn at (see `FontAtlas.native`).
     public let native: Bool
+    /// How its letters are set (see `FontSetting`).
+    public let setting: FontSetting
     /// No further glyph can be packed into this page. Used by the page
     /// allocator to avoid rasterising against already-full pages.
     public var isFull: Bool { full }
 
     public init(texture: TextureID, rasterizer: GlyphRasterizer, pixelSize: Float,
                 width: Int = 2048, height: Int = 2048,
-                spread: Int = DynamicFontAtlas.sdfRange, supersample: Int = 1, native: Bool = false) {
+                spread: Int = DynamicFontAtlas.sdfRange, supersample: Int = 1, native: Bool = false, setting: FontSetting = FontSetting()) {
+        self.setting = setting
         self.spread = spread
         self.supersample = max(1, supersample)
         self.native = native
@@ -123,6 +126,7 @@ public final class DynamicFontAtlas {
     public init(restoring atlas: FontAtlas, sdf: [UInt8], spread: Int, supersample: Int) {
         let width = Int(atlas.atlasWidth), height = Int(atlas.atlasHeight)
         precondition(sdf.count == width * height, "baked distance field does not match the page size")
+        self.setting = FontSetting(centring: atlas.centring)
         self.spread = spread
         self.supersample = max(1, supersample)
         self.native = atlas.native
@@ -173,12 +177,13 @@ public final class DynamicFontAtlas {
     /// glyph was packed (COW dictionary + version guard).
     public func snapshot() -> FontAtlas {
         if let cached = cachedSnapshot, cached.version == version { return cached.atlas }
-        let atlas = FontAtlas(
+        var atlas = FontAtlas(
             texture: texture, atlasWidth: Float(width), atlasHeight: Float(height),
             pixelSize: pixelSize, ascent: metrics.ascent, descent: metrics.descent,
             lineHeight: metrics.lineHeight, glyphs: boxes, capHeight: metrics.capHeight,
             sdfRange: Float(spread), native: native
         )
+        atlas.centring = setting.centring
         cachedSnapshot = (version, atlas)
         return atlas
     }
@@ -249,7 +254,9 @@ public final class DynamicFontAtlas {
         // Check before rasterisation: once a page is full, trying every later
         // glyph here would repeat the expensive font rasteriser needlessly.
         if full { return false }
-        guard let glyph = rasterizer.rasterize(ch) else { absent.insert(ch); return true }
+        guard var glyph = rasterizer.rasterize(ch) else { absent.insert(ch); return true }
+        // A mark that takes no room of its own (an accent) still takes none.
+        if glyph.advance > 0 { glyph.advance = max(0, glyph.advance + setting.tracking * pixelSize) }
 
         if glyph.width <= 0 || glyph.height <= 0 {          // space / zero-area: metrics only
             boxes[ch] = GlyphBox(x: 0, y: 0, w: 0, h: 0, advance: glyph.advance, left: glyph.left, top: glyph.top)

@@ -22,6 +22,7 @@ public final class DynamicFontBook: @unchecked Sendable {
 
     private let fonts: [FontRole: TrueTypeFont]
     private let fallbackFonts: [FontRole: [TrueTypeFont]]
+    private let settings: [FontRole: FontSetting]
     private var pages: [SizeKey: [DynamicFontAtlas]] = [:]
     private var missing: [SizeKey: Set<Character>] = [:]
     private var registered: Set<TextureID> = []
@@ -34,9 +35,11 @@ public final class DynamicFontBook: @unchecked Sendable {
     /// every intermediate scale.
     public var pixelSizes = [8, 10, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 128, 160, 192]
 
-    public init(fonts: [FontRole: TrueTypeFont], fallbackFonts: [FontRole: [TrueTypeFont]] = [:], textureBase: UInt32 = 100_000) {
+    public init(fonts: [FontRole: TrueTypeFont], fallbackFonts: [FontRole: [TrueTypeFont]] = [:],
+                settings: [FontRole: FontSetting] = [:], textureBase: UInt32 = 100_000) {
         self.fonts = fonts
         self.fallbackFonts = fallbackFonts
+        self.settings = settings
         self.nextTexture = textureBase
     }
 
@@ -134,6 +137,8 @@ public final class DynamicFontBook: @unchecked Sendable {
 
     private func makePage(for key: SizeKey, font: TrueTypeFont) -> DynamicFontAtlas {
         let layout = Self.layout(pixelSize: key.pixelSize)
+        var setting = settings[key.role] ?? FontSetting()
+        if key.fontIndex > 0 { setting.tracking = 0 }
         let page = DynamicFontAtlas(
             texture: TextureID(nextTexture),
             rasterizer: TrueTypeGlyphSource(font: font, pixelSize: Float(key.pixelSize)),
@@ -142,7 +147,7 @@ public final class DynamicFontBook: @unchecked Sendable {
             height: layout.dimension,
             spread: layout.spread,
             supersample: layout.supersample,
-            native: true
+            native: true, setting: setting
         )
         nextTexture += 1
         pages[key, default: []].append(page)

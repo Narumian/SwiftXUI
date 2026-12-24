@@ -12,6 +12,8 @@ public struct XAppConfiguration {
     public var fonts: [FontRole: Data]
     /// Ordered fallback faces used when the primary face lacks a character.
     public var fallbackFonts: [FontRole: [Data]]
+    /// How the letters of a role are set: their spacing, and what a line is centred by.
+    public var fontSettings: [FontRole: FontSetting]
 
     public init(
         size: RenderSize = RenderSize(width: 1920, height: 1080),
@@ -19,7 +21,8 @@ public struct XAppConfiguration {
         environment: EnvironmentValues = EnvironmentValues(),
         mcpEnabled: Bool = false,
         fonts: [FontRole: Data] = [:],
-        fallbackFonts: [FontRole: [Data]] = [:]
+        fallbackFonts: [FontRole: [Data]] = [:],
+        fontSettings: [FontRole: FontSetting] = [:]
     ) {
         self.size = size
         self.background = background
@@ -27,6 +30,7 @@ public struct XAppConfiguration {
         self.mcpEnabled = mcpEnabled
         self.fonts = fonts
         self.fallbackFonts = fallbackFonts
+        self.fontSettings = fontSettings
     }
 }
 
@@ -72,7 +76,7 @@ public final class XAppSession<App: XApp> {
         )
         let faces = configuration.fonts.compactMapValues { TrueTypeFont(data: $0) }
         let fallbacks = configuration.fallbackFonts.mapValues { $0.compactMap { TrueTypeFont(data: $0) } }
-        self.dynamicFonts = faces.isEmpty ? nil : DynamicFontBook(fonts: faces, fallbackFonts: fallbacks)
+        self.dynamicFonts = faces.isEmpty ? nil : DynamicFontBook(fonts: faces, fallbackFonts: fallbacks, settings: configuration.fontSettings)
     }
 
     /// Pass a layout revision to retain the placed root while that revision

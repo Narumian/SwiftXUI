@@ -4,6 +4,14 @@ import XRender
 /// A compact row of latched modifier controls backed by the host's shared input state. Shift, Option, Command and
 /// Control are drawn as their key symbols, which few fonts have; a button too narrow for its title shows the symbol alone.
 public struct KeyModifierBar: XView {
+    /// The colours of the keys, at rest and held.
+    public struct Look: Sendable {
+        public var fill = XColorValue(0.14, 0.16, 0.17), stroke = XColorValue(0.26, 0.29, 0.30)
+        public var heldFill = XColorValue(0.21, 0.35, 0.30), heldStroke = XColorValue(0.42, 0.61, 0.53)
+        public var title = XColorValue(0.72, 0.76, 0.77)
+        public init() {}
+    }
+
     public struct Item: Identifiable, Sendable {
         public let id: String
         public let modifier: KeyModifiers
@@ -23,11 +31,12 @@ public struct KeyModifierBar: XView {
 
     @EnvironmentObject private var state: KeyModifierState
     private let items: [Item]
+    private let look: Look
 
-    public init(items: [Item]) { self.items = items }
+    public init(items: [Item], look: Look = Look()) { self.items = items; self.look = look }
 
     public var body: some XView {
-        let state = state, items = items
+        let state = state, items = items, look = look
         GeometryReader { space in
         let each = (space.size.width - 4 * Double(max(0, items.count - 1))) / Double(max(1, items.count))
         // The titles are shown when the longest fits beside its symbol, at about seven and a half points a letter: all or none.
@@ -36,12 +45,12 @@ public struct KeyModifierBar: XView {
             ForEach(items) { item in
                 let softwareActive = state.snapshot.software.contains(item.modifier)
                 let active = state.snapshot.effective.contains(item.modifier)
-                let fill = active ? XColorValue(0.21, 0.35, 0.30) : XColorValue(0.14, 0.16, 0.17)
-                let stroke = active ? XColorValue(0.42, 0.61, 0.53) : XColorValue(0.26, 0.29, 0.30)
+                let fill = active ? look.heldFill : look.fill
+                let stroke = active ? look.heldStroke : look.stroke
                 let content = HStack(spacing: 4) {
                     Self.symbol(item, color: .white)
                     if titled {
-                        Text(item.title, size: 9, color: active ? .white : XColorValue(0.72, 0.76, 0.77))
+                        Text(item.title, size: 9, color: active ? .white : look.title)
                             .lineLimit(1)
                     }
                 }

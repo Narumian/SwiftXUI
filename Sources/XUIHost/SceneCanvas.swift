@@ -160,6 +160,10 @@ public final class SceneCanvas: XUI.XCanvas, XUI.ShaderSink, XUI.LayerShaderSink
         builder.rect(rect.render, color: color.render, corner: Float(cornerRadius), layer: layer)
     }
 
+    public func fillVerticalGradient(_ rect: XUI.Rect, top: XColorValue, bottom: XColorValue) {
+        builder.verticalGradient(rect.render, top: top.render, bottom: bottom.render, layer: layer)
+    }
+
     public func strokeRoundedRect(
         _ rect: XUI.Rect,
         cornerRadius: Double,

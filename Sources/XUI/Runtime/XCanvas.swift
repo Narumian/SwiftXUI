@@ -9,6 +9,8 @@ import Foundation
 public protocol XCanvas: AnyObject {
     func fillRect(_ rect: Rect, color: XColorValue)
     func fillRoundedRect(_ rect: Rect, cornerRadius: Double, color: XColorValue)
+    /// One colour at the top turning evenly into another at the foot.
+    func fillVerticalGradient(_ rect: Rect, top: XColorValue, bottom: XColorValue)
     func strokeRoundedRect(_ rect: Rect, cornerRadius: Double, color: XColorValue, lineWidth: Double)
     func fillEllipse(in rect: Rect, color: XColorValue)
     func fillPath(_ path: Path, in rect: Rect, color: XColorValue)
@@ -75,6 +77,7 @@ package protocol PaintRecordingSink: AnyObject {
 }
 
 public extension XCanvas {
+    func fillVerticalGradient(_ rect: Rect, top: XColorValue, bottom: XColorValue) {}
     func fillRoundedRect(_ rect: Rect, cornerRadius: Double, color: XColorValue) {
         fillRect(rect, color: color)
     }
